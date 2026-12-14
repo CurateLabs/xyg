@@ -25,6 +25,12 @@ its acceptance remains gated by #108.
   snapshots without a Python callback or incremental streaming bridge.
 
 ### Fixed
+- Standalone HTML (`to_html()`, `FacetGrid.to_html()`, and the notebook
+  `display="html"` iframe) paints Rust/WASM axis ticks that follow pan and zoom
+  without sidecar files, including in sandboxed viewers that allow
+  `wasm-unsafe-eval` (#1123). Every non-hosted document now embeds the inline
+  WebAssembly worker, adding about 2.5 MB; the comm-backed notebook widget
+  still needs `widget(wasm_ticks=...)`.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

@@ -129,8 +129,10 @@ opt-in except on a wind rose—and
 built-in chart chrome. It does not need a browser or network connection at
 export time.
 
-Default HTML exports and the default notebook widget currently draw no axis
-ticks or tick labels ([#1123](https://github.com/CurateLabs/xyg/issues/1123)). See
+HTML exports embed a WebAssembly worker (about 2.5 MB) that computes axis
+ticks as the reader pans and zooms. The default notebook widget still needs
+`chart.widget(wasm_ticks=...)` for ticks
+([#1123](https://github.com/CurateLabs/xyg/issues/1123)). See
 [Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/) for
 what works in a standalone file and what needs a live host.
 

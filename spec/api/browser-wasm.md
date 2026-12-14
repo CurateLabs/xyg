@@ -194,13 +194,27 @@ wasm_ticks=True)` writes those sidecars next to the document and sets
 supplies already-served URLs for notebooks, application hosts, or an in-memory
 document. `render` / `renderStandalone` then call `attachWasmTicks` with
 those exact URLs. Missing or blob/data/CDN values fail closed
-(`xy:wasm_ticks_error`) and do not guess a path. The srcdoc notebook iframe
-and default offline `to_html()` string fail closed for dynamic ticks because
-they cannot load sibling module Workers. Application hosts must serve explicit
+(`xy:wasm_ticks_error`) and do not guess a path. Application hosts must serve explicit
 same-origin URLs for attach; see [application-consumers.md](../design/application-consumers.md).
-Reflex auto-attach support is removed. The shared client never uses eval, Blob/data Workers,
-guessed paths, a CDN, implicit asset lookup, synchronous main-thread WASM,
-or JavaScript tick generation for any axis.
+Reflex auto-attach support is removed.
+
+Self-contained documents resolve ticks through their embedded artifact
+instead (#1123). When `spec.wasm_ticks` is absent, a kernel-less
+`renderStandalone` mount whose document carries the generated
+`xyg-wasm-inline.js` (`globalThis.__xygInlineWasm`) attaches `attachWasmTicks`
+to the same checked classic Worker used for inline density, which gains the
+`ticks.resolve`/`ticks.cancel` lane with the module worker's `XYTK`/`XYTO`
+validation, sequencing, and queue bounds. One page-lifetime inline Worker is
+borrowed by every chart in the document, so a facet grid compiles the module
+once. `to_html()` embeds the artifact whenever `wasm_ticks` is not hosted, and
+`FacetGrid.to_html()` always embeds it; the notebook `display="html"` srcdoc
+iframe inherits this. A document without the artifact (a source checkout with
+no wasm32 build) or a host CSP without `wasm-unsafe-eval` keeps failing closed.
+The comm-backed notebook widget still needs `widget(wasm_ticks=...)`.
+
+Outside that embedded, checked Blob Worker, the shared client never uses eval,
+Blob/data Workers, guessed paths, a CDN, implicit asset lookup, synchronous
+main-thread WASM, or JavaScript tick generation for any axis.
 
 Each viewport/resize snapshot gets a monotonic axis revision and Worker tick
 sequence. New work cancels the old task; only the current sequence, revision,
@@ -361,7 +375,8 @@ badged sample grid. Destroying the ChartView disposes the owned handle and
 Worker, while stale and failed results cannot paint.
 
 `to_html()` supplies the same contract automatically when a density document
-contains retained sources: it embeds a checked base64 artifact and a generated
+contains retained sources: it embeds (as it now does for ticks in every
+non-hosted document) a checked base64 artifact and a generated
 classic-IIFE Worker under its `worker-src blob:`/`file:` CSP. The classic worker
 accepts no module URL or fetch path, runs the same bounded aggregate
 checkpoints, and returns transferred `XYAO` buffers. Missing/empty sources or

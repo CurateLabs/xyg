@@ -6,7 +6,7 @@ export type { XygGeoHostComm } from "./65_geo_host";
 import { bytesToSpan, decodeFrame, payloadBuffers, payloadCoherent, PROTOCOL } from "./00_header";
 import { ChartView } from "./50_chartview";
 import { MARK_KINDS, markOf } from "./55_marks";
-import { createXygWasmWorker, XygWasmError, XygWasmWorker } from "./47_wasm";
+import { createXygWasmWorker, XygWasmError, XygWasmWorker, type XygInlineWasmWorkerOptions } from "./47_wasm";
 export { encodeWasmDashboardPlan, decodeWasmDashboardPlan, planWasmDashboardResources, applyWasmDashboardResourceBudget, watchWasmDashboardResourceBudget } from "./49_wasm_dashboard";
 export type { XygWasmDashboardResource, XygWasmDashboardAdmissionController } from "./49_wasm_dashboard";
 import {
@@ -81,18 +81,31 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
     | { workerUrl?: unknown; worker_url?: unknown; wasm?: unknown }
     | null
     | undefined;
-  if (assets == null) {
-    view._publishTickFailure?.();
-    return;
-  }
-  const workerUrl = assets.workerUrl ?? assets.worker_url;
-  const wasm = assets.wasm;
   const observer = (globalThis as { __xygStandaloneObserver?: (event: object) => void }).__xygStandaloneObserver;
   const fail = (code: string, message: string, diagnostics: unknown = null) => {
     view._recordTickFailure?.(code, message);
     view._dispatchChartEvent?.("wasm_ticks_error", { code, message, diagnostics });
     if (typeof observer === "function") observer({ phase: "ticks_error", code, message });
   };
+  if (assets == null) {
+    // #1123: a self-contained document carries the checked inline Rust/WASM
+    // artifact. Resolve ticks through its classic Blob worker instead of
+    // failing closed; ticks stay Rust-owned and never fall back to TypeScript.
+    const inline = (globalThis as { __xygInlineWasm?: XygInlineWasmWorkerOptions["inline"] }).__xygInlineWasm;
+    if (!inline || view.comm) {
+      view._publishTickFailure?.();
+      return;
+    }
+    // One page-lifetime worker serves every chart in the document (a facet
+    // grid mounts one view per panel); each view borrows it.
+    provisionTicks(view, () => {
+      sharedInlineTickWorker ??= createXygWasmWorker({ inline });
+      return sharedInlineTickWorker;
+    }, fail, observer, "borrow");
+    return;
+  }
+  const workerUrl = assets.workerUrl ?? assets.worker_url;
+  const wasm = assets.wasm;
   if (typeof workerUrl !== "string" || !workerUrl || typeof wasm !== "string" || !wasm) {
     fail("XYG_WASM_UNAVAILABLE", "wasm_ticks requires explicit workerUrl and wasm");
     return;
@@ -102,9 +115,21 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
     fail("XYG_WASM_UNAVAILABLE", "wasm_ticks URLs must be explicit same-origin paths, not blob/data/CDN");
     return;
   }
+  provisionTicks(view, () => createXygWasmWorker({ workerUrl, wasm }), fail, observer);
+}
+
+let sharedInlineTickWorker: XygWasmWorker | null = null;
+
+function provisionTicks(
+  view: ChartView,
+  createWorker: () => XygWasmWorker,
+  fail: (code: string, message: string, diagnostics?: unknown) => void,
+  observer: ((event: object) => void) | undefined,
+  workerOwnership: "own" | "borrow" = "own",
+) {
   try {
-    const worker = createXygWasmWorker({ workerUrl, wasm });
-    void attachWasmTicks(view, { worker, workerOwnership: "own" }).then((handle) => {
+    const worker = createWorker();
+    void attachWasmTicks(view, { worker, workerOwnership }).then((handle) => {
       (globalThis as { __xygWasmTicks?: unknown }).__xygWasmTicks = handle;
       if (typeof observer === "function") observer({ phase: "ticks_ready", diagnostics: handle.diagnostics() });
     }).catch((cause) => {

@@ -56,11 +56,12 @@ unattached, or not-yet-admitted WASM fails closed with a stable diagnostic and
 paints no synthetic ticks. A canonical Rust Scene may instead carry tagged
 resolved tick descriptors, which ChartView consumes without recomputation.
 Self-contained
-Blob-worker HTML remains ineligible. Hosted `to_html()`, notebook widgets, and
+HTML (default `to_html()`, `FacetGrid.to_html()`, and the srcdoc notebook
+iframe) resolves ticks through the embedded inline classic Worker since #1123;
+see the api spec's "Dynamic viewport ticks". Hosted `to_html()`, notebook widgets, and
 application-host embeds attach when they explicitly serve the packaged `wasm-worker.js` and
 `xyg-wasm.wasm` files at explicit same-origin URLs (`workerUrl` stays required;
-there is no path guessing or CDN). The srcdoc notebook iframe cannot load those
-siblings and fails closed for dynamic ticks. The M2-claimed delivery and its
+there is no path guessing or CDN). The M2-claimed delivery and its
 deferred/follow-up boundaries are recorded below. Related to #59; dedicated
 follow-up issues track work outside that claimed subset.
 

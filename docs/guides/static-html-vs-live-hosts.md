@@ -31,14 +31,14 @@ decimated or sampled subset. **No** means the feature needs a live host.
 | --- | --- | --- |
 | Pan, zoom, reset, back/forward view history | Works | Python view-state callbacks and `set_view()` |
 | Zoom detail on long, decimated lines | Partial: only the rows shipped at export | Re-decimates the visible window from the full data |
-| Axis ticks and tick labels | **Missing by default** ([#1123](https://github.com/CurateLabs/xyg/issues/1123)); works with `to_html(path, wasm_ticks=True)` served with its two sidecar files; never in `FacetGrid.to_html()` | Also missing by default; ticks follow every pan and zoom when served with `chart.widget(wasm_ticks=...)` |
+| Axis ticks and tick labels | Works, and follows pan and zoom | The notebook widget needs `chart.widget(wasm_ticks=...)` for ticks ([#1123](https://github.com/CurateLabs/xyg/issues/1123)) |
 | Hover tooltip | Partial: values decoded from the embedded data (f32), no hover on density traces | Exact f64 values from the source row |
 | Click events | Works as DOM `xy:click` events | Python `on_click` with the exact row |
 | Legend toggles | Works; on density traces, hiding a category filters only the sampled overlay | Re-bins the density grid without the hidden rows |
 | Box and lasso selection | Partial: selects embedded rows, fires `xy:select`; not on density traces | `on_select` with canonical row indices from the full data |
 | `Selection` objects in Python | No | Yes |
 | Linked axes and facet `link_select` across same-origin pages | Works | Application cross-filtering through callbacks |
-| Density charts (millions of points) | Partial: full-data overview grid plus a fixed sample; zooming re-bins only the sample (marked in the chart); facet pages keep the overview | Re-aggregates all rows and drills down to exact points |
+| Density charts (millions of points) | Partial: full-data overview grid plus a fixed sample; zooming re-bins only the sample (marked in the chart) | Re-aggregates all rows and drills down to exact points |
 | Streaming `append()` | No: the file is a snapshot | Live incremental updates |
 | Chunked larger-than-memory views | No | Yes |
 | Animation | Works | Python animation callbacks |
@@ -49,28 +49,26 @@ decimated or sampled subset. **No** means the feature needs a live host.
 
 ## Size of a Static Page
 
-The file carries the render client (about 0.85 MB) plus the data as base64,
-which adds a third to the binary size. Density pages also carry a 2.5 MB
-WebAssembly worker that re-bins their sample, but embed a bounded sample
-rather than every row. As a guide, a 500-point line chart is about 0.9 MB, a
-200,000-point scatter about 3 MB, and a 2-million-point density chart about
-3.8 MB. XYG warns when the raw embedded data passes 64 MiB.
+The file carries the render client (about 0.85 MB), a 2.5 MB WebAssembly
+worker that computes axis ticks and re-bins density samples, and the data as
+base64, which adds a third to the binary size. Density pages embed a bounded
+sample rather than every row. As a guide, a 500-point line chart is about
+3.4 MB, a 200,000-point scatter about 5.5 MB, and a 2-million-point density
+chart about 3.8 MB. XYG warns when the raw embedded data passes 64 MiB.
 
 ## Viewing Static Pages in Chat and Other Sandboxed Viewers
 
 A static page runs under its own offline security policy, which also suits
 sandboxed viewers such as Claude artifacts: it loads nothing from the network
-and uses only inline scripts, WebGL2, and Blob workers. These limits apply:
+and uses only inline scripts, WebGL2, WebAssembly, and Blob workers. These
+limits apply:
 
-- Axis tick labels are missing from default exports until
-  [#1123](https://github.com/CurateLabs/xyg/issues/1123) ships. The
-  `wasm_ticks=True` sidecar files need a same-origin server, which chat
-  viewers do not provide.
+- Axis ticks and density zoom refinement compile WebAssembly. A viewer whose
+  policy omits `wasm-unsafe-eval` shows the chart without tick labels, keeps
+  the density overview, and reports `xy:wasm_ticks_error` and
+  `xy:wasm_density_no_refinement`.
 - Viewers that block downloads make the modebar download menu do nothing
   ([#1124](https://github.com/CurateLabs/xyg/issues/1124)).
-- Density zoom refinement compiles WebAssembly. A viewer whose policy omits
-  `wasm-unsafe-eval` keeps the overview and reports
-  `xy:wasm_density_no_refinement`.
 
 Interactive charts inside Claude Desktop and ChatGPT Desktop through a local
 MCP server are tracked in
