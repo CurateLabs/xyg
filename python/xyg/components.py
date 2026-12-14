@@ -176,7 +176,6 @@ StyleValue: TypeAlias = str | int | float
 CoordinateLike: TypeAlias = Union[Scalar, str, dt.datetime, dt.date, np.datetime64]
 AxisLabelPosition: TypeAlias = str | dict[str, StyleValue]
 AxisTickLabelStrategy: TypeAlias = str
-ExportDelivery: TypeAlias = Literal["auto", "download", "dialog"]
 DefaultDragAction: TypeAlias = Literal[
     "auto", "none", "pan", "zoom", "select", "select-x", "select-y", "select-lasso"
 ]
@@ -348,7 +347,7 @@ class ExportConfig(Component):
     scale: Optional[float] = None
     background: Optional[str] = None
     quality: Optional[int] = None
-    delivery: Optional[ExportDelivery] = None
+    delivery: Optional[Literal["auto", "download", "dialog"]] = None
 
 
 @dataclass
@@ -3480,7 +3479,7 @@ def export_config(
     scale: Optional[float] = None,
     background: Optional[str] = None,
     quality: Optional[int] = None,
-    delivery: Optional[ExportDelivery] = None,
+    delivery: Optional[Literal["auto", "download", "dialog"]] = None,
 ) -> ExportConfig:
     """Describe export defaults as part of the chart (no I/O at build time).
 

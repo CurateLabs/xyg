@@ -245,6 +245,7 @@ export const XY_CHROME_CSS = `
 :where(.xy [data-xy-export-actions]){display:flex;gap:8px}
 :where(.xy [data-xy-export-offer],.xy [data-xy-export-dialog]) button{min-height:24px;padding:2px 8px;border:1px solid var(--xy-modebar-border);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 :where(.xy [data-xy-export-offer],.xy [data-xy-export-dialog]) button:focus-visible{outline:2px solid var(--chart-focus,var(--xy-modebar-focus));outline-offset:1px}
+@media (pointer:coarse){:where(.xy [data-xy-export-offer],.xy [data-xy-export-dialog]) button{min-width:44px;min-height:44px}}
 @media (prefers-reduced-motion:reduce){:where(.xy [data-xy-slot="modebar"]),:where(.xy) button[data-xy-slot="modebar_button"],:where(.xy [data-xy-modebar-menu-indicator]){transition-duration:0s!important}:where(.xy [data-xy-modebar-drag-handle]){transform:translate3d(calc(-100% - 5px),-50%,0);transition:opacity 120ms ease}:where(.xy [data-xy-slot="modebar"][data-xy-modebar-drag-peek-side="right"] [data-xy-modebar-drag-handle]){transform:translate3d(calc(100% + 5px),-50%,0)}}
 @media (forced-colors:active){:where(.xy [data-xy-slot="modebar"],.xy [data-xy-slot="tooltip"]){border:1px solid CanvasText}:where(.xy) button[data-xy-slot="modebar_button"].xy-active{outline:2px solid Highlight}:where(.xy [data-xy-slot="canvas"]:focus){outline:2px solid Highlight}}
 }

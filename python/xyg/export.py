@@ -570,6 +570,21 @@ def _notebook_dimension(value: object, fallback: int) -> tuple[str, bool]:
     return f"{fallback}px", True
 
 
+_FRAME_DOWNLOADS_META = '<meta name="xyg-frame-downloads" content="allowed">'
+
+
+def _declare_frame_downloads(doc: str) -> str:
+    """Mark a document as framed by a host that grants ``allow-downloads``."""
+    if _FRAME_DOWNLOADS_META in doc:
+        return doc
+    for anchor in ('<meta charset="utf-8">', "<head>"):
+        at = doc.find(anchor)
+        if at >= 0:
+            at += len(anchor)
+            return doc[:at] + _FRAME_DOWNLOADS_META + doc[at:]
+    return _FRAME_DOWNLOADS_META + doc
+
+
 def notebook_iframe(doc: str, *, width: object, height: object) -> str:
     """Embed a standalone document without leaking its CSS into a notebook.
 
@@ -581,16 +596,22 @@ def notebook_iframe(doc: str, *, width: object, height: object) -> str:
 
     The sandbox keeps the export in an opaque origin but grants
     ``allow-downloads`` so the modebar's user-initiated downloads reach the
-    notebook's browser, and ``allow="clipboard-write"`` so the in-chart save
-    dialog can copy SVG/CSV/PNG where the frontend permits it (api/export.md
-    §1.1). A notebook frontend that withholds either still wins; the chart then
-    offers its save dialog.
+    notebook's browser, and declares that grant to the client with
+    ``<meta name="xyg-frame-downloads" content="allowed">``; the chart then
+    skips its "may block downloads" notice when this frame's parent is the
+    top-level page (api/export.md §1.1). ``allow="clipboard-write"`` lets the
+    save dialog copy SVG/CSV/PNG. It is write-only — the frame can never read
+    the clipboard — and Chromium may allow writes from a focused frame without
+    a fresh gesture, which is acceptable for a document XYG generated. A
+    notebook frontend that withholds either still wins: a nested frame (VS
+    Code, Colab) keeps the notice, and ``export_config(delivery="dialog")``
+    skips the download altogether.
     """
     width_css, fixed_width = _notebook_dimension(width, 900)
     height_css, _ = _notebook_dimension(height, 420)
     width_attr = width_css.removesuffix("px")
     height_attr = height_css.removesuffix("px")
-    source = _html.escape(doc, quote=True)
+    source = _html.escape(_declare_frame_downloads(doc), quote=True)
     width_style = f"width:100%;max-width:{width_css}" if fixed_width else f"width:{width_css}"
     return (
         '<iframe class="xy-notebook-frame" sandbox="allow-scripts allow-downloads" '

@@ -7,6 +7,9 @@ import { markOf } from "./55_marks";
 // Split out of 50_chartview.js; augments the prototype so `this.*` is
 // unchanged. Method bodies reference kernel-comm helpers (54) at call time.
 
+// Largest image the save dialog previews as a data: URL (api/export.md §1.1).
+const EXPORT_PREVIEW_MAX_BYTES = 32 * 1024 * 1024;
+
 Object.assign(ChartView.prototype, {
   _initInteraction() {
     const c = this.canvas;
@@ -2450,17 +2453,30 @@ Object.assign(ChartView.prototype, {
   },
 
   // How modebar exports leave the page (api/export.md §1.1). "auto" tries the
-  // browser download and, when the chart is framed, also offers the in-chart
-  // save dialog: a frame's sandbox flags are not readable from inside it, so a
-  // withheld download cannot be detected and must not be reported either way.
+  // browser download and, when the chart sits in a frame that may withhold
+  // downloads, also offers the in-chart save dialog: a frame's sandbox flags
+  // are not readable from inside it, so a withheld download cannot be
+  // detected and must not be reported either way.
   _exportDelivery() {
     const value = this._exportConfig().delivery;
     return value === "download" || value === "dialog" ? value : "auto";
   },
 
-  _exportFramed() {
+  // True when the chart runs in a frame whose download policy is unknown. A
+  // host that builds the frame itself (the notebook srcdoc iframe, an app
+  // embed) declares `<meta name="xyg-frame-downloads" content="allowed">`
+  // when it grants `allow-downloads`. That vouches for the immediate frame
+  // only, so the declaration counts when the parent is the top-level page.
+  _exportFrameMayBlockDownloads() {
     try {
-      return window.self !== window.top;
+      if (window.self === window.top) return false;
+    } catch (_err) {
+      return true;
+    }
+    const meta = document.querySelector('meta[name="xyg-frame-downloads"]');
+    if (!meta || meta.getAttribute("content") !== "allowed") return true;
+    try {
+      return window.parent !== window.top;
     } catch (_err) {
       return true;
     }
@@ -2471,6 +2487,9 @@ Object.assign(ChartView.prototype, {
   // artifact's save capability, a postMessage bridge); `preventDefault()`
   // suppresses the default delivery entirely.
   _deliverExport(format, blob, filename) {
+    // Raster encoding resolves asynchronously; a chart destroyed meanwhile
+    // must not grow DOM or timers on its dead root.
+    if (this._destroyed) return "destroyed";
     const delivery = this._exportDelivery();
     const proceed = this._dispatchChartEvent("export", {
       format,
@@ -2480,31 +2499,45 @@ Object.assign(ChartView.prototype, {
       size: blob.size,
       delivery,
     }, { cancelable: true });
-    if (!proceed) return "host";
+    if (!proceed || this._destroyed) return "host";
     if (delivery === "dialog") {
       this._openExportDialog(format, blob, filename);
       return "dialog";
     }
     this._downloadExport(blob, filename);
-    if (delivery === "auto" && this._exportFramed()) {
+    if (delivery === "auto" && this._exportFrameMayBlockDownloads()) {
       this._offerExportFallback(format, blob, filename);
       return "download+offer";
     }
     return "download";
   },
 
+  // Focus goes back to the export trigger (or the plot) rather than falling
+  // to <body> when fallback chrome holding focus disappears.
+  _restoreExportFocus() {
+    const target = this.root?.querySelector("[data-xy-modebar-export-trigger]")
+      || this.root?.querySelector('[data-xy-slot="canvas"]');
+    if (target && typeof target.focus === "function") target.focus();
+  },
+
   _closeExportFallback() {
     if (this._exportOfferTimer) clearTimeout(this._exportOfferTimer);
     this._exportOfferTimer = null;
-    this.root?.querySelectorAll("[data-xy-export-offer],[data-xy-export-dialog]")
-      .forEach((node) => node.remove());
+    const nodes = this.root
+      ? [...this.root.querySelectorAll("[data-xy-export-offer],[data-xy-export-dialog]")]
+      : [];
+    const active = document.activeElement;
+    const hadFocus = nodes.some((node) => node.contains(active));
+    nodes.forEach((node) => node.remove());
+    if (hadFocus && !this._destroyed) this._restoreExportFocus();
   },
 
-  // Framed "auto" delivery: a quiet, self-dismissing notice that never claims
-  // the download succeeded or failed, only that this viewer might block it.
+  // Framed "auto" delivery: a quiet notice that never claims the download
+  // succeeded or failed, only that this viewer might block it. It removes
+  // itself after 12 s unless the pointer or keyboard focus is on it.
   _offerExportFallback(format, blob, filename) {
     this._closeExportFallback();
-    if (!this.root) return;
+    if (!this.root || this._destroyed) return;
     const offer = document.createElement("div");
     offer.dataset.xyExportOffer = format;
     offer.setAttribute("role", "status");
@@ -2524,20 +2557,40 @@ Object.assign(ChartView.prototype, {
     close.type = "button";
     close.dataset.xyExportClose = "";
     close.setAttribute("aria-label", "Dismiss");
-    close.textContent = "\u00d7";
+    close.textContent = "×";
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       this._closeExportFallback();
     });
     offer.appendChild(close);
-    for (const type of ["pointerdown", "wheel", "dblclick"]) {
+    for (const type of ["pointerdown", "wheel", "dblclick", "click"]) {
       offer.addEventListener(type, (e) => e.stopPropagation());
     }
-    this.root.appendChild(offer);
-    this._exportOfferTimer = setTimeout(() => {
+    let hovered = false;
+    const pause = () => {
+      if (this._exportOfferTimer) clearTimeout(this._exportOfferTimer);
       this._exportOfferTimer = null;
-      if (offer.isConnected) offer.remove();
-    }, 12000);
+    };
+    const schedule = () => {
+      pause();
+      if (hovered || offer.contains(document.activeElement)) return;
+      this._exportOfferTimer = setTimeout(() => {
+        this._exportOfferTimer = null;
+        if (offer.isConnected) this._closeExportFallback();
+      }, 12000);
+    };
+    offer.addEventListener("pointerenter", () => { hovered = true; pause(); });
+    offer.addEventListener("pointerleave", () => { hovered = false; schedule(); });
+    offer.addEventListener("focusin", pause);
+    offer.addEventListener("focusout", () => setTimeout(() => {
+      if (offer.isConnected) schedule();
+    }, 0));
+    offer.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") this._closeExportFallback();
+    });
+    this.root.appendChild(offer);
+    schedule();
   },
 
   // The in-chart save dialog: bytes stay in the page and are handed to the
@@ -2546,7 +2599,7 @@ Object.assign(ChartView.prototype, {
   // a fresh click. Status text reports only outcomes that were observed.
   _openExportDialog(format, blob, filename) {
     this._closeExportFallback();
-    if (!this.root) return;
+    if (!this.root || this._destroyed) return;
     const dialog = document.createElement("div");
     dialog.dataset.xyExportDialog = format;
     dialog.setAttribute("role", "dialog");
@@ -2562,7 +2615,7 @@ Object.assign(ChartView.prototype, {
     close.type = "button";
     close.dataset.xyExportClose = "";
     close.setAttribute("aria-label", "Close");
-    close.textContent = "\u00d7";
+    close.textContent = "×";
     header.appendChild(close);
     dialog.appendChild(header);
     const note = document.createElement("p");
@@ -2570,23 +2623,41 @@ Object.assign(ChartView.prototype, {
     const isImage = format === "png" || format === "jpeg" || format === "webp" || format === "svg";
     note.textContent = isImage
       ? "If no file was downloaded, right-click or long-press the image and choose "
-        + "\u201cSave image\u201d, or copy it below."
+        + "“Save image”, or copy it below."
       : "If no file was downloaded, copy the data below.";
     dialog.appendChild(note);
     const status = document.createElement("p");
     status.dataset.xyExportStatus = "";
     status.setAttribute("aria-live", "polite");
-    let preview = null;
+    const report = (state, message) => {
+      status.dataset.xyExportStatus = state;
+      status.textContent = message;
+    };
     let textArea = null;
     if (isImage) {
-      preview = document.createElement("img");
-      preview.dataset.xyExportPreview = "";
-      preview.alt = filename;
-      dialog.appendChild(preview);
-      // data: URL, not blob: — the standalone CSP admits only `img-src data:`.
-      const reader = new FileReader();
-      reader.onload = () => { if (typeof reader.result === "string") preview.src = reader.result; };
-      reader.readAsDataURL(blob);
+      if (blob.size > EXPORT_PREVIEW_MAX_BYTES) {
+        // A data: URL is ~4/3 of the bytes and lives in the page as a string;
+        // past the cap the preview would stall or fail without saying so.
+        report("preview-too-large",
+          `This image (${Math.ceil(blob.size / 1048576)} MB) is too large to preview here. `
+          + "Lower the export scale, or use the Python exporter.");
+      } else {
+        const preview = document.createElement("img");
+        preview.dataset.xyExportPreview = "";
+        preview.alt = filename;
+        const failed = () => report("preview-failed",
+          "The image preview could not be created in this viewer.");
+        preview.addEventListener("error", failed);
+        dialog.appendChild(preview);
+        // data: URL, not blob: — the standalone CSP admits only `img-src data:`.
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") preview.src = reader.result;
+          else failed();
+        };
+        reader.onerror = failed;
+        reader.readAsDataURL(blob);
+      }
     }
     if (format === "csv" || format === "svg") {
       textArea = document.createElement("textarea");
@@ -2596,7 +2667,9 @@ Object.assign(ChartView.prototype, {
       textArea.spellcheck = false;
       if (format === "svg") textArea.style.display = "none";
       dialog.appendChild(textArea);
-      blob.text().then((value) => { textArea.value = value; });
+      blob.text()
+        .then((value) => { textArea.value = value; })
+        .catch(() => report("text-failed", "The export text could not be read."));
     }
     const actions = document.createElement("div");
     actions.dataset.xyExportActions = "";
@@ -2609,37 +2682,35 @@ Object.assign(ChartView.prototype, {
       copy.textContent = format === "csv" ? "Copy CSV" : format === "svg" ? "Copy SVG" : "Copy image";
       copy.addEventListener("click", (e) => {
         e.stopPropagation();
-        status.textContent = "";
-        this._copyExport(format, blob, textArea).then((ok) => {
-          status.dataset.xyExportStatus = ok ? "copied" : "copy-failed";
-          status.textContent = ok
-            ? `Copied ${format.toUpperCase()} to the clipboard.`
-            : textArea
+        report("", "");
+        this._copyExport(format, blob, textArea)
+          .catch(() => false)
+          .then((ok) => {
+            if (ok) {
+              report("copied", `Copied ${format.toUpperCase()} to the clipboard.`);
+              return;
+            }
+            report("copy-failed", textArea
               ? "This viewer blocked clipboard access. Select the text and copy it manually."
-              : "This viewer blocked clipboard access. Save the image instead.";
-          if (!ok && textArea) {
-            textArea.style.display = "";
-            textArea.focus();
-            textArea.select();
-          }
-        });
+              : "This viewer blocked clipboard access. Save the image instead.");
+            if (textArea && textArea.isConnected) {
+              textArea.style.display = "";
+              textArea.focus();
+              textArea.select();
+            }
+          });
       });
       actions.appendChild(copy);
     }
     dialog.appendChild(actions);
     dialog.appendChild(status);
-    const dismiss = () => {
-      dialog.remove();
-      const trigger = this.root?.querySelector("[data-xy-modebar-export-trigger]");
-      if (trigger && typeof trigger.focus === "function") trigger.focus();
-    };
     close.addEventListener("click", (e) => {
       e.stopPropagation();
-      dismiss();
+      this._closeExportFallback();
     });
     dialog.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Escape") dismiss();
+      if (e.key === "Escape") this._closeExportFallback();
     });
     for (const type of ["pointerdown", "pointermove", "wheel", "dblclick", "click"]) {
       dialog.addEventListener(type, (e) => e.stopPropagation());
