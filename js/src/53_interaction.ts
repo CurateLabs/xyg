@@ -2515,14 +2515,23 @@ Object.assign(ChartView.prototype, {
   // Focus goes back to the export trigger (or the plot) rather than falling
   // to <body> when fallback chrome holding focus disappears.
   _restoreExportFocus() {
-    const target = this.root?.querySelector("[data-xy-modebar-export-trigger]")
-      || this.root?.querySelector('[data-xy-slot="canvas"]');
-    if (target && typeof target.focus === "function") target.focus();
+    const candidates = [
+      this.root?.querySelector("[data-xy-modebar-export-trigger]"),
+      this.root?.querySelector('[data-xy-slot="canvas"]'),
+      this.root,
+    ];
+    for (const target of candidates) {
+      if (!target || typeof target.focus !== "function") continue;
+      target.focus();
+      if (document.activeElement === target) return;
+    }
   },
 
   _closeExportFallback() {
     if (this._exportOfferTimer) clearTimeout(this._exportOfferTimer);
     this._exportOfferTimer = null;
+    if (this._exportOfferFocusTimer) clearTimeout(this._exportOfferFocusTimer);
+    this._exportOfferFocusTimer = null;
     const nodes = this.root
       ? [...this.root.querySelectorAll("[data-xy-export-offer],[data-xy-export-dialog]")]
       : [];
@@ -2582,9 +2591,13 @@ Object.assign(ChartView.prototype, {
     offer.addEventListener("pointerenter", () => { hovered = true; pause(); });
     offer.addEventListener("pointerleave", () => { hovered = false; schedule(); });
     offer.addEventListener("focusin", pause);
-    offer.addEventListener("focusout", () => setTimeout(() => {
-      if (offer.isConnected) schedule();
-    }, 0));
+    offer.addEventListener("focusout", () => {
+      if (this._exportOfferFocusTimer) clearTimeout(this._exportOfferFocusTimer);
+      this._exportOfferFocusTimer = setTimeout(() => {
+        this._exportOfferFocusTimer = null;
+        if (offer.isConnected) schedule();
+      }, 0);
+    });
     offer.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Escape") this._closeExportFallback();
@@ -2618,13 +2631,29 @@ Object.assign(ChartView.prototype, {
     close.textContent = "×";
     header.appendChild(close);
     dialog.appendChild(header);
+    const isImage = format === "png" || format === "jpeg" || format === "webp" || format === "svg";
+    const hasText = format === "csv" || format === "svg";
+    const canCopyImage = format === "png" && typeof ClipboardItem === "function"
+      && Boolean(navigator.clipboard?.write);
+    const hasCopy = hasText || canCopyImage;
+    // The note describes only what the dialog actually offers: the image
+    // while its preview is showing, and copy only when a Copy button exists.
     const note = document.createElement("p");
     note.dataset.xyExportDialogNote = "";
-    const isImage = format === "png" || format === "jpeg" || format === "webp" || format === "svg";
-    note.textContent = isImage
-      ? "If no file was downloaded, right-click or long-press the image and choose "
-        + "“Save image”, or copy it below."
-      : "If no file was downloaded, copy the data below.";
+    let previewShown = isImage;
+    const describe = () => {
+      const copyHint = format === "csv" ? "copy the data below" : "copy it below";
+      if (previewShown) {
+        note.textContent = "If no file was downloaded, right-click or long-press the image and "
+          + `choose \u201cSave image\u201d${hasCopy ? `, or ${copyHint}` : ""}.`;
+      } else if (hasCopy) {
+        note.textContent = `If no file was downloaded, ${copyHint}.`;
+      } else {
+        note.textContent = "If no file was downloaded, this viewer offers no other way to save "
+          + "this image.";
+      }
+    };
+    describe();
     dialog.appendChild(note);
     const status = document.createElement("p");
     status.dataset.xyExportStatus = "";
@@ -2638,6 +2667,8 @@ Object.assign(ChartView.prototype, {
       if (blob.size > EXPORT_PREVIEW_MAX_BYTES) {
         // A data: URL is ~4/3 of the bytes and lives in the page as a string;
         // past the cap the preview would stall or fail without saying so.
+        previewShown = false;
+        describe();
         report("preview-too-large",
           `This image (${Math.ceil(blob.size / 1048576)} MB) is too large to preview here. `
           + "Lower the export scale, or use the Python exporter.");
@@ -2645,8 +2676,12 @@ Object.assign(ChartView.prototype, {
         const preview = document.createElement("img");
         preview.dataset.xyExportPreview = "";
         preview.alt = filename;
-        const failed = () => report("preview-failed",
-          "The image preview could not be created in this viewer.");
+        const failed = () => {
+          previewShown = false;
+          preview.remove();
+          describe();
+          report("preview-failed", "The image preview could not be created in this viewer.");
+        };
         preview.addEventListener("error", failed);
         dialog.appendChild(preview);
         // data: URL, not blob: — the standalone CSP admits only `img-src data:`.
@@ -2659,7 +2694,7 @@ Object.assign(ChartView.prototype, {
         reader.readAsDataURL(blob);
       }
     }
-    if (format === "csv" || format === "svg") {
+    if (hasText) {
       textArea = document.createElement("textarea");
       textArea.dataset.xyExportText = "";
       textArea.readOnly = true;
@@ -2673,9 +2708,7 @@ Object.assign(ChartView.prototype, {
     }
     const actions = document.createElement("div");
     actions.dataset.xyExportActions = "";
-    const canCopyImage = format === "png" && typeof ClipboardItem === "function"
-      && Boolean(navigator.clipboard?.write);
-    if (textArea || canCopyImage) {
+    if (hasCopy) {
       const copy = document.createElement("button");
       copy.type = "button";
       copy.dataset.xyExportCopy = format;
@@ -2684,15 +2717,21 @@ Object.assign(ChartView.prototype, {
         e.stopPropagation();
         report("", "");
         this._copyExport(format, blob, textArea)
-          .catch(() => false)
-          .then((ok) => {
-            if (ok) {
+          .catch(() => "copy-failed")
+          .then((outcome) => {
+            if (outcome === "copied") {
               report("copied", `Copied ${format.toUpperCase()} to the clipboard.`);
+              return;
+            }
+            if (outcome === "text-failed") {
+              report("text-failed", "The export text could not be read, so nothing was copied.");
               return;
             }
             report("copy-failed", textArea
               ? "This viewer blocked clipboard access. Select the text and copy it manually."
-              : "This viewer blocked clipboard access. Save the image instead.");
+              : previewShown
+                ? "This viewer blocked clipboard access. Save the image instead."
+                : "This viewer blocked clipboard access.");
             if (textArea && textArea.isConnected) {
               textArea.style.display = "";
               textArea.focus();
@@ -2719,28 +2758,35 @@ Object.assign(ChartView.prototype, {
     (actions.querySelector("button") || close).focus();
   },
 
-  // Resolves true only when the browser confirmed the write. The async
-  // Clipboard API needs a permission a sandboxed or cross-origin frame often
-  // lacks, so text falls back to the legacy copy command on a selection.
+  // Resolves "copied" only when the browser confirmed the write,
+  // "text-failed" when the export text could not be read, and "copy-failed"
+  // otherwise. The async Clipboard API needs a permission a sandboxed or
+  // cross-origin frame often lacks, so text falls back to the legacy copy
+  // command on a selection.
   async _copyExport(format, blob, textArea) {
     if (format === "png" && !textArea) {
       try {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]);
-        return true;
+        return "copied";
       } catch (_err) {
-        return false;
+        return "copy-failed";
       }
     }
-    const text = textArea && textArea.value ? textArea.value : await blob.text();
+    let text;
+    try {
+      text = textArea && textArea.value ? textArea.value : await blob.text();
+    } catch (_err) {
+      return "text-failed";
+    }
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
-        return true;
+        return "copied";
       }
     } catch (_err) {
       // Fall through to the selection-based copy below.
     }
-    if (!textArea) return false;
+    if (!textArea) return "copy-failed";
     const hidden = textArea.style.display === "none";
     if (hidden) textArea.style.display = "";
     textArea.value = text;
@@ -2753,7 +2799,7 @@ Object.assign(ChartView.prototype, {
       copied = false;
     }
     if (hidden) textArea.style.display = "none";
-    return copied;
+    return copied ? "copied" : "copy-failed";
   },
 
   _downloadExport(blob, filename) {

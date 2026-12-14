@@ -573,8 +573,20 @@ def _notebook_dimension(value: object, fallback: int) -> tuple[str, bool]:
 _FRAME_DOWNLOADS_META = '<meta name="xyg-frame-downloads" content="allowed">'
 
 
-def _declare_frame_downloads(doc: str) -> str:
-    """Mark a document as framed by a host that grants ``allow-downloads``."""
+def declare_frame_downloads(document: str) -> str:
+    """Declare that the iframe hosting `document` grants ``allow-downloads``.
+
+    Use it on ``to_html()`` output when your page creates the iframe itself,
+    with ``allow-downloads`` in its sandbox (or no sandbox), directly in the
+    top-level page. The modebar then downloads without its "this viewer may
+    block downloads" notice (spec/api/export.md §1.1). The client honors the
+    declaration only in a direct child of the top-level page, because a frame
+    cannot vouch for its ancestors. Idempotent; returns a new string.
+
+    Args:
+        document: A standalone HTML document from ``to_html()``.
+    """
+    doc = document
     if _FRAME_DOWNLOADS_META in doc:
         return doc
     for anchor in ('<meta charset="utf-8">', "<head>"):
@@ -611,7 +623,7 @@ def notebook_iframe(doc: str, *, width: object, height: object) -> str:
     height_css, _ = _notebook_dimension(height, 420)
     width_attr = width_css.removesuffix("px")
     height_attr = height_css.removesuffix("px")
-    source = _html.escape(_declare_frame_downloads(doc), quote=True)
+    source = _html.escape(declare_frame_downloads(doc), quote=True)
     width_style = f"width:100%;max-width:{width_css}" if fixed_width else f"width:{width_css}"
     return (
         '<iframe class="xy-notebook-frame" sandbox="allow-scripts allow-downloads" '
