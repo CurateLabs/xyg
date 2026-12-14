@@ -358,6 +358,13 @@ jobs:
           node scripts/graph_notebook_regions_smoke.mjs --frontend notebook7
           XYG_GRAPH_REGION_DPR=2 XYG_GRAPH_REGION_REPORT="$RUNNER_TEMP/graph-regions-notebook7-dpr2.json" node scripts/graph_notebook_regions_smoke.mjs --frontend notebook7
 
+      - name: Default notebook widget ticks
+        timeout-minutes: 4
+        run: |
+          export XYG_CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")"
+          node scripts/widget_ticks_notebook_smoke.mjs --frontend jupyterlab
+          XYG_WIDGET_JUPYTER="$RUNNER_TEMP/graph-notebook7-env/bin/jupyter-notebook" node scripts/widget_ticks_notebook_smoke.mjs --frontend notebook7
+
       - name: Retain graph notebook region evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
