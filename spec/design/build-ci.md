@@ -220,7 +220,7 @@ native/WASM equivalence and HTML exports as well as graph kernels.
 
 ## Runners and revisit triggers
 
-The main graph checks use `blacksmith-4vcpu-ubuntu-2404`, Rust 1.96.0 from
+The main graph checks use `groundbox-4vcpu-ubuntu-2404`, Rust 1.96.0 from
 `rust-toolchain.toml`, Node 22, and the locked uv environment. Runner exceptions
 and release gates remain in
 [production-readiness.md](../process/production-readiness.md).

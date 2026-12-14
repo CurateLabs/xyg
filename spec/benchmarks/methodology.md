@@ -138,8 +138,8 @@ reported).
 
 ## 4. Environment & disclosure protocol
 
-- **Two tiers of numbers:** (a) CI numbers — pinned Blacksmith
-  `blacksmith-4vcpu-ubuntu-2404` runner image,
+- **Two tiers of numbers:** (a) CI numbers — pinned groundbox
+  `groundbox-4vcpu-ubuntu-2404` runner image,
   SwiftShader software GL; reproducible from the repo workflow, labeled
   "CI (software GL)"; (b) reference-hardware numbers — one pinned desktop
   spec (documented CPU/GPU/driver/browser build), labeled as such. Never mix
@@ -370,7 +370,7 @@ Concurrency admits only the newest main run. The workflow runs
 `simulation` mode on CodSpeed's dedicated `codspeed-macro` bare-metal runner,
 after asserting `xyg.kernels.BACKEND == "native"`. The dedicated runner keeps
 base and head measurements on one stable runtime instead of comparing mixed
-Blacksmith CPU generations. The job
+shared-runner CPU generations. The job
 authenticates to CodSpeed over OIDC (`id-token: write`); it does not read a
 `CODSPEED_TOKEN` repository secret. Simulation counts instructions rather than
 wall time, so browser, install, and cross-library process benchmarks stay out of
