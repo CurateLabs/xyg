@@ -50,11 +50,17 @@ _INLINE_WASM_REQUEST = "xyg_inline_wasm_request"
 _INLINE_WASM_REPLY = "xyg_inline_wasm"
 
 
-# A widget re-serves the ~1.9 MB module at most once per this many seconds, so
-# a misbehaving client cannot make the kernel resend it in a loop. A request
-# inside the window (a reload, a second tab) gets a throttled reply with
-# `retry_after`, which the client honors.
+# The kernel serves the ~1.9 MB module at most once per page per this many
+# seconds, across all widgets. The browser names its page with a random nonce
+# (`page`), so a busy kernel answering N queued requests from one page sends
+# the module once and throttled replies (`retry_after`) to the rest, while a
+# reload or another tab (a new nonce) is served at once. Requests without a
+# usable nonce share one kernel-wide key, so a looping client cannot make the
+# kernel resend the module more than once per window.
 _INLINE_WASM_RESERVE_SECONDS = 10.0
+_INLINE_WASM_PAGE = re.compile(r"[0-9a-f]{16,64}\Z")
+_inline_wasm_served: dict[str, float] = {}
+_inline_wasm_lock = threading.Lock()
 
 
 @functools.lru_cache(maxsize=1)
@@ -98,8 +104,9 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     The browser asks once per page (keyed by artifact digest, shared by every
     widget model there), so the ~1.9 MB module crosses the comm as one raw
     binary frame on first use instead of riding every widget's synced state.
-    Repeat requests to one widget within `_INLINE_WASM_RESERVE_SECONDS` get a
-    module-less throttled reply with `retry_after` seconds.
+    Repeat requests from one page (any widget) within
+    `_INLINE_WASM_RESERVE_SECONDS` get a module-less throttled reply with
+    `retry_after` seconds.
     """
     if not isinstance(content, dict) or content.get("type") != _INLINE_WASM_REQUEST:
         return False
@@ -107,21 +114,29 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     if artifact is None or content.get("sha256") != artifact[0]:
         widget.send({"type": _INLINE_WASM_REPLY, "sha256": None})
         return True
+    page = content.get("page")
+    key = page if isinstance(page, str) and _INLINE_WASM_PAGE.match(page) else ""
     now = time.monotonic()
-    served = getattr(widget, "_inline_wasm_served_at", None)
-    if served is not None and now - served < _INLINE_WASM_RESERVE_SECONDS:
-        # A second tab or a reload inside the window gets a small throttled
-        # reply naming when to ask again, rather than silence.
+    with _inline_wasm_lock:
+        for stale in [
+            k for k, t in _inline_wasm_served.items() if now - t >= _INLINE_WASM_RESERVE_SECONDS
+        ]:
+            del _inline_wasm_served[stale]
+        served = _inline_wasm_served.get(key)
+        if served is None:
+            _inline_wasm_served[key] = now
+    if served is not None:
+        # This page was served moments ago (or the module is in flight to it):
+        # a small control reply naming when to ask again, rather than silence.
         widget.send(
             {
                 "type": _INLINE_WASM_REPLY,
                 "sha256": artifact[0],
                 "throttled": True,
-                "retry_after": round(_INLINE_WASM_RESERVE_SECONDS - (now - served), 3),
+                "retry_after": max(0.001, round(_INLINE_WASM_RESERVE_SECONDS - (now - served), 3)),
             }
         )
         return True
-    widget._inline_wasm_served_at = now
     digest, module, worker = artifact
     widget.send(
         {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},
