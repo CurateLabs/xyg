@@ -46,8 +46,8 @@ Options:
 | --- | --- | --- |
 | `--root DIR` | required | Absolute path of a folder the tools may read (`~` works). Repeat for several. File paths given relative resolve against the first. Filesystem roots and network paths are refused. |
 | `--allow-hidden` | off | Also allow hidden files and folders (names starting with `.`) inside a root. |
-| `--output-dir DIR` | `~/.cache/xyg/mcp` | Saved HTML charts go to its `charts` subfolder, which only you can read. |
-| `--keep-html N` | `50` | Saved charts kept; older charts in that `charts` subfolder are deleted. Nothing else is touched. |
+| `--output-dir DIR` | `~/.cache/xyg/mcp` | Saved HTML charts go to its `charts` subfolder. A `charts` folder the server creates is made readable only by you; choose a private folder here, since an existing output folder keeps its permissions. |
+| `--keep-html N` | `50` | Saved charts kept; older charts in that `charts` subfolder are deleted. Nothing else is touched, and a `charts` folder that existed before the server created it is never pruned. |
 | `--max-file-mb MB` | `256` | Largest file a tool reads. |
 | `--inline-budget CHARS` | `120000` | Largest result that carries chart data inline. Larger charts load in chunks. |
 

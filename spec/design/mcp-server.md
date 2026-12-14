@@ -194,8 +194,10 @@ for the same `chartId` is ignored; a new one replaces the chart.
   50), `--max-file-mb` (default 256), `--inline-budget` (default 120,000;
   4,096–64 MiB). stdout is the MCP stream; diagnostics go to stderr.
 - Path policy (`_data.resolve_data_path`, `open_data_file`): before any file
-  system call, the text is refused if it is a network or device path (leading
-  `\\` or `//`; on Windows also UNC, `\\?\` and `\\.\` forms), or on Windows
+  system call, the text is refused if it is a Windows network or device path
+  (leading `\\` or `//`, UNC, `\\?\` and `\\.\` forms), a POSIX path starting
+  with `//` (implementation-defined; refused with "use a single leading
+  '/'"), or on Windows
   a drive-relative (`C:data.csv`) or root-relative (`\data.csv`) path, because
   resolving a UNC path on Windows contacts the host. Relative paths join the
   first root, and a lexical check on the normalized absolute text must place
@@ -235,13 +237,19 @@ for the same `chartId` is ignored; a new one replaces the chart.
 - Tool annotations: the chart tools write the saved HTML file, so they are
   `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`,
   `openWorldHint: false`; the chunk tool is read-only. Saved files go to
-  `<output-dir>/charts/`, created by the server with mode `0o700` (as is the
-  output folder) together with a `.xyg-mcp-charts` marker file. They are named
+  `<output-dir>/charts/`. When the server creates that folder it writes a
+  `.xyg-mcp-charts` marker; whenever the marker is present the server sets the
+  folder to mode `0o700` on each save (`mkdir` modes are masked by the umask).
+  A newly created output folder is requested with mode `0o700`, but an
+  existing `--output-dir` keeps its permissions, so a custom `--output-dir`
+  should itself be private. They are named
   `xyg-<stem>-<kinds>-<id8>.html` with an ASCII-only stem (about 3.4 MB or more
   each). After each save the server deletes the oldest regular files of exactly
   that name pattern beyond `--keep-html`, and only inside a `charts/` folder
   that carries the marker; it never follows symlinks and never touches other
-  files, including files of that shape elsewhere in `--output-dir`.
+  files, including files of that shape elsewhere in `--output-dir`. A
+  `charts/` folder that existed without the marker is never pruned and keeps
+  its permissions; the tool result then says old charts are not deleted.
 
 ## 6. Tools
 

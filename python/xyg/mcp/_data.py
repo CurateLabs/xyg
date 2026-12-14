@@ -56,19 +56,20 @@ def refuse_special_path(text: str, *, windows: bool) -> None:
     On Windows, merely resolving ``\\\\host\\share\\x.csv`` contacts the host
     (and can leak NTLM credentials), so UNC and ``\\\\?\\`` / ``\\\\.\\``
     device paths, drive-relative paths (``C:data.csv``), and root-relative
-    paths (``\\data.csv``) are refused from the text alone. A leading double
-    slash is refused everywhere.
+    paths (``\\data.csv``) are refused from the text alone. On POSIX a leading
+    ``//`` (implementation-defined) is refused with its own message.
     """
-    if text.startswith(("\\\\", "//")):
-        raise DataError("network and device paths are not allowed")
     if windows:
         pure = PureWindowsPath(text)
-        if pure.drive.startswith(("\\\\", "//")):
+        if text.startswith(("\\\\", "//")) or pure.drive.startswith(("\\\\", "//")):
             raise DataError("network and device paths are not allowed")
         if pure.drive and not pure.root:
             raise DataError("drive-relative paths are not allowed; use an absolute path")
         if pure.root and not pure.drive:
             raise DataError("root-relative paths are not allowed; use an absolute path")
+    elif text.startswith("//"):
+        # POSIX leaves a leading "//" implementation-defined; refuse it plainly.
+        raise DataError("paths starting with '//' are not allowed; use a single leading '/'")
 
 
 def _containing_root(path: Path, roots: Sequence[Path]) -> Optional[Path]:

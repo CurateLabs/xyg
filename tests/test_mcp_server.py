@@ -465,11 +465,31 @@ def test_saved_html_is_pruned_to_keep_html(data_root: Path, tmp_path: Path) -> N
 def test_unmarked_charts_folder_is_never_pruned(data_root: Path, tmp_path: Path) -> None:
     charts = tmp_path / "out" / "charts"
     charts.mkdir(parents=True)
+    charts.chmod(0o755)
     (charts / "xyg-old-bar-0123abcd.html").write_text("user file")
     results = _bar_calls(_config(data_root, tmp_path, keep_html=1), "sales.csv", 2)
     assert all(not r.is_error for r in results)
     assert (charts / "xyg-old-bar-0123abcd.html").read_text() == "user file"
     assert len(list(charts.glob("xyg-sales-*.html"))) == 2
+    assert not (charts / ".xyg-mcp-charts").exists()
+    text = " ".join(c.text for c in results[-1].content if getattr(c, "type", "") == "text")
+    assert "Old charts are not deleted" in text and ".xyg-mcp-charts" in text
+    if os.name == "posix":
+        # A folder the server does not own keeps the user's permissions.
+        assert charts.stat().st_mode & 0o777 == 0o755
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_owned_charts_folder_is_made_private(data_root: Path, tmp_path: Path) -> None:
+    charts = tmp_path / "out" / "charts"
+    charts.mkdir(parents=True)
+    (charts / ".xyg-mcp-charts").write_text("owned")
+    charts.chmod(0o755)
+    results = _bar_calls(_config(data_root, tmp_path, keep_html=5), "sales.csv", 1)
+    assert not results[0].is_error
+    assert charts.stat().st_mode & 0o777 == 0o700
+    text = " ".join(c.text for c in results[0].content if getattr(c, "type", "") == "text")
+    assert "not deleted" not in text
 
 
 def test_non_ascii_file_names_are_saved_with_ascii_names_and_pruned(
@@ -498,6 +518,17 @@ def test_windows_network_and_relative_forms_are_refused_before_io(text: str, mes
 
     with pytest.raises(_data.DataError, match=message):
         _data.refuse_special_path(text, windows=True)
+
+
+def test_posix_double_slash_paths_get_a_clear_message(data_root: Path, tmp_path: Path) -> None:
+    from xyg.mcp import _data
+
+    with pytest.raises(_data.DataError, match="single leading '/'"):
+        _data.refuse_special_path("//etc/passwd", windows=False)
+    if os.name == "posix":
+        config = _config(data_root, tmp_path)
+        with pytest.raises(_data.DataError, match="single leading '/'"):
+            _data.resolve_data_path("/" + str(data_root / "sales.csv"), config)
 
 
 def test_windows_absolute_and_relative_paths_pass_the_text_check() -> None:

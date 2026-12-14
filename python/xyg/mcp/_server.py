@@ -143,7 +143,7 @@ class ChartService:
             self.store.put(view)
 
         kinds = "-".join(dict.fromkeys(mark.kind for mark in spec.marks))
-        html_path = self._save_html(chart, source_stem, kinds, view.chart_id)
+        html_path, pruned = self._save_html(chart, source_stem, kinds, view.chart_id)
         x_cols = ", ".join(dict.fromkeys(m.x for m in spec.marks if m.x))
         y_cols = ", ".join(dict.fromkeys(m.y for m in spec.marks if m.y))
         lines = [
@@ -153,6 +153,11 @@ class ChartService:
             "The interactive chart is shown inline where this app supports MCP Apps"
             + ("." if inline_view else "; its data loads into the view in chunks."),
         ]
+        if not pruned:
+            lines.append(
+                f"Old charts are not deleted: {html_path.parent} was not created by "
+                f"this server (it has no {_OWNER_MARKER} marker)."
+            )
         if image_note:
             lines.append(image_note + ".")
         structured = {
@@ -191,9 +196,19 @@ class ChartService:
             )
         if charts.is_symlink() or not charts.is_dir():
             raise DataError(f"{charts} is not a folder the server can save charts in")
-        return charts, (charts / _OWNER_MARKER).is_file()
+        owned = (charts / _OWNER_MARKER).is_file()
+        if owned:
+            # mkdir's mode is masked by the umask, and an older folder may predate
+            # this policy: keep the folder the server manages private.
+            try:
+                charts.chmod(0o700)
+            except OSError:
+                log.warning("could not make %s private", charts)
+        return charts, owned
 
-    def _save_html(self, chart: Any, source_stem: str, kinds: str, chart_id: str) -> Path:
+    def _save_html(
+        self, chart: Any, source_stem: str, kinds: str, chart_id: str
+    ) -> tuple[Path, bool]:
         charts, owned = self._charts_dir()
         stem = "".join(c if c in _STEM_CHARS else "_" for c in source_stem)[:60] or "chart"
         path = charts / f"xyg-{stem}-{kinds}-{chart_id[:8]}.html"
@@ -202,7 +217,7 @@ class ChartService:
             self._prune_html(charts, keep=path)
         else:
             log.warning("not pruning %s: it has no %s marker", charts, _OWNER_MARKER)
-        return path
+        return path, owned
 
     def _prune_html(self, charts: Path, *, keep: Path) -> None:
         """Delete the oldest saved charts beyond ``--keep-html`` (ours only)."""
