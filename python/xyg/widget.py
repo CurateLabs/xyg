@@ -131,6 +131,10 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
         if served is None and len(_inline_wasm_served) >= _INLINE_WASM_MAX_SERVES:
             # Too many distinct pages this window: wait for the oldest to expire.
             served = min(_inline_wasm_served.values())
+        if served is None:
+            # Reserve the slot before sending so a concurrent request for this
+            # page (or past the cap) is throttled rather than served twice.
+            _inline_wasm_served[key] = now
     if served is not None:
         # This page was served moments ago (or the kernel-wide cap is reached):
         # a small control reply naming when to ask again, rather than silence.
@@ -144,13 +148,17 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
         )
         return True
     digest, module, worker = artifact
-    widget.send(
-        {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},
-        buffers=[memoryview(module)],
-    )
-    # Recorded only once the send succeeded, so a failed send stays retryable.
-    with _inline_wasm_lock:
-        _inline_wasm_served[key] = now
+    try:
+        widget.send(
+            {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},
+            buffers=[memoryview(module)],
+        )
+    except BaseException:
+        # A failed send releases its reservation so the page stays retryable.
+        with _inline_wasm_lock:
+            if _inline_wasm_served.get(key) == now:
+                del _inline_wasm_served[key]
+        raise
     return True
 
 

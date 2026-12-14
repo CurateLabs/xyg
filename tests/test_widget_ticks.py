@@ -117,8 +117,15 @@ def test_widget_serves_module_once_per_page_across_widgets() -> None:
         widget_module._inline_wasm_served.clear()
         for index in range(8):
             assert len(ask(first, page=f"{index:032x}")[1]) == 1
+        # Age the oldest serve so the capped reply must name its remaining window.
+        widget_module._inline_wasm_served[f"{0:032x}"] -= 4.0
+        oldest = min(widget_module._inline_wasm_served.values())
         capped, buffers = ask(first, page="c" * 32)
         assert buffers == [] and capped["throttled"] is True
+        remaining = widget_module._INLINE_WASM_RESERVE_SECONDS - (time.monotonic() - oldest)
+        assert 0 < capped["retry_after"] <= 6.0 + 0.001
+        assert abs(capped["retry_after"] - remaining) < 0.5
+        assert "c" * 32 not in widget_module._inline_wasm_served
         # A failed module send is not recorded, so the page stays retryable.
         widget_module._inline_wasm_served.clear()
 

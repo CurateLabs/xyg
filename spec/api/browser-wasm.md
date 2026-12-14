@@ -245,9 +245,9 @@ page cache lives); a host that renders each output in its own iframe has one
 nonce, and one transfer, per output. The kernel serves the module at most once
 per page nonce per 10 s, across all widgets, and to at most 8 distinct nonces
 per 10 s kernel-wide; requests without a usable nonce share one kernel-wide
-key. The served time is recorded only after the module send succeeds. Widget
-comm messages are broadcast to every frontend connected to the kernel, so
-each module transfer and each throttled reply reaches all of them: with F
+key. The page's slot is reserved before the module send and released if
+the send raises. Widget comm messages are broadcast to every frontend
+connected to the kernel, so each module transfer and each throttled reply reaches all of them: with F
 connected frontends a transfer (including one triggered by a reload) costs
 about 1.9 MB × F. Any other
 request inside that window gets a module-less control reply
