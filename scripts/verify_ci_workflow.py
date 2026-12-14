@@ -61,12 +61,12 @@ REQUIRED_RELEASE_JOBS = {
     "publish-npm",
     "github-release",
 }
-ALLOWED_BLACKSMITH_RUNNERS = {
-    "blacksmith-4vcpu-ubuntu-2404",
-    "blacksmith-4vcpu-ubuntu-2404-arm",
-    "blacksmith-4vcpu-windows-2025",
-    "blacksmith-6vcpu-macos-15",
-    "blacksmith-12vcpu-macos-15",
+ALLOWED_HOSTED_RUNNERS = {
+    "ubuntu-24.04",
+    "ubuntu-24.04-arm",
+    "windows-2025",
+    "macos-15",
+    "macos-15-intel",
 }
 CODSPEED_HOSTED_RUNNER = "codspeed-macro"
 
@@ -2991,8 +2991,8 @@ def validate_final_review_policy(
         errors.append("final CodeRabbit workflow top-level permissions must be empty")
     request = jobs.get("request", "")
     runners, runner_unsafe = _direct_yaml_key_values(request, "runs-on", indent=4)
-    if runner_unsafe or runners != ["blacksmith-4vcpu-ubuntu-2404"]:
-        errors.append("final CodeRabbit request must run on Blacksmith")
+    if runner_unsafe or runners != ["ubuntu-24.04"]:
+        errors.append("final CodeRabbit request must run on standard GitHub Linux")
     permissions = _unique_mapping_block(request, "permissions", indent=4) or ""
     permission_pairs = [
         (key, value.strip())
@@ -3069,8 +3069,8 @@ def validate_codspeed_workflow(path: Path = DEFAULT_CODSPEED_WORKFLOW) -> list[s
 
     detect = jobs.get("detect", "")
     detect_runners, detect_runner_unsafe = _direct_yaml_key_values(detect, "runs-on", indent=4)
-    if detect_runner_unsafe or detect_runners != ["blacksmith-4vcpu-ubuntu-2404"]:
-        errors.append("CodSpeed detection must run on the inexpensive Blacksmith runner")
+    if detect_runner_unsafe or detect_runners != ["ubuntu-24.04"]:
+        errors.append("CodSpeed detection must run on free standard GitHub Linux")
     detect_permissions = _unique_mapping_block(detect, "permissions", indent=4) or ""
     detect_permission_pairs = [
         (key, value.strip())
@@ -3472,6 +3472,7 @@ def validate_ceiling_workflow(path: Path = DEFAULT_CEILING_WORKFLOW) -> list[str
         key for indent, key, unsafe in _yaml_mapping_keys(inputs) if indent == 6 and not unsafe
     ]
     defaults = {
+        "allow_paid_runner": ("boolean", "false"),
         "experiment": ("choice", "ceiling"),
         "sizes": (
             "string",
@@ -3520,7 +3521,7 @@ def validate_ceiling_workflow(path: Path = DEFAULT_CEILING_WORKFLOW) -> list[str
     ]:
         errors.append("ceiling comparison job must keep its exact direct keys")
     for key, expected in {
-        "if": "inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main'",
+        "if": "inputs.allow_paid_runner && (inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main')",
         "runs-on": "blacksmith-12vcpu-macos-15",
         "timeout-minutes": "720",
     }.items():
@@ -3767,8 +3768,8 @@ def validate_density_workflow(path: Path = DEFAULT_DENSITY_WORKFLOW) -> list[str
     runner, runner_unsafe = _direct_yaml_key_values(density, "runs-on", indent=4)
     condition, condition_unsafe = _direct_yaml_key_values(density, "if", indent=4)
     timeout, timeout_unsafe = _direct_yaml_key_values(density, "timeout-minutes", indent=4)
-    if runner_unsafe or runner != ["blacksmith-4vcpu-ubuntu-2404"]:
-        errors.append("density authority must use the bounded approved Blacksmith runner")
+    if runner_unsafe or runner != ["ubuntu-24.04"]:
+        errors.append("density authority must use the bounded standard GitHub Linux runner")
     if condition_unsafe or condition != ["github.ref == 'refs/heads/main'"]:
         errors.append("density authority job must be locked directly to refs/heads/main")
     if timeout_unsafe or timeout != ["90"]:
@@ -4302,14 +4303,14 @@ def validate_release_workflow(path: Path = DEFAULT_RELEASE_WORKFLOW) -> list[str
         "native supported-platform clean-install/load/export conformance (#52)",
         "needs: [node-native-packages, node-facade]",
         "darwin-arm64",
-        "blacksmith-6vcpu-macos-15",
+        "macos-15",
         "darwin-x64",
         "linux-arm64",
-        "blacksmith-4vcpu-ubuntu-2404-arm",
+        "ubuntu-24.04-arm",
         "linux-x64",
-        "blacksmith-4vcpu-ubuntu-2404",
+        "ubuntu-24.04",
         "win32-x64",
-        "blacksmith-4vcpu-windows-2025",
+        "windows-2025",
         "node-platform-${{ matrix.platform }}",
         "npm install --no-audit --no-fund",
         "Expected optional dependency @curatelabs/xyg-node-",
@@ -4323,7 +4324,7 @@ def validate_release_workflow(path: Path = DEFAULT_RELEASE_WORKFLOW) -> list[str
         "release",
         "Windows-host simulated-arm64 unsupported-platform conformance (#52)",
         "needs: [node-facade]",
-        "runs-on: blacksmith-4vcpu-windows-2025",
+        "runs-on: windows-2025",
         'resolveNativeLibrary({ platform: "win32", arch: "arm64", env: {}, requireFn })',
         "optional package resolution must not run",
         "XYG Node does not support Windows arm64",
@@ -4479,7 +4480,7 @@ def validate_all_workflows(
 def validate_workflow_hosting_policy(
     workflows_dir: Path = DEFAULT_WORKFLOWS_DIR,
 ) -> list[str]:
-    """Keep workflows on Blacksmith and browser installs off apt mirrors."""
+    """Keep routine workflows on free standard GitHub runners and bound browser installs."""
     errors: list[str] = []
     for path in sorted((*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml"))):
         try:
@@ -4544,22 +4545,27 @@ def validate_workflow_hosting_policy(
                 and job_name == "benchmarks"
                 and runner == CODSPEED_HOSTED_RUNNER
             )
-            # npm trusted publishing only accepts GitHub-hosted runners. Keep
-            # this exception pinned to the OIDC-only release job; build/test
-            # work remains on the approved Blacksmith fleet (#52).
+            # Keep the floating Ubuntu alias pinned to the OIDC-only npm job.
+            # Other work uses standard, explicitly versioned hosted images.
             npm_trusted_hosted = (
                 path.name == "publish.yaml"
                 and job_name == "publish-npm"
                 and _is_structural_npm_trusted_job(block, runner)
             )
+            paid_ceiling = (
+                path.name == "ceiling-benchmark.yml"
+                and job_name == "ceiling"
+                and runner == "blacksmith-12vcpu-macos-15"
+            )
             if (
                 runner != "${{ matrix.os }}"
-                and runner not in ALLOWED_BLACKSMITH_RUNNERS
+                and runner not in ALLOWED_HOSTED_RUNNERS
                 and not codspeed_hosted
+                and not paid_ceiling
                 and not npm_trusted_hosted
             ):
                 errors.append(
-                    f"{path} job {job_name} must use an approved Blacksmith runner or the "
+                    f"{path} job {job_name} must use an approved standard GitHub runner or the "
                     f"dedicated CodSpeed hosted runner, got {runner}"
                 )
             if runner != "${{ matrix.os }}":
@@ -4575,10 +4581,10 @@ def validate_workflow_hosting_policy(
                     "enumerated runner values"
                 )
             for runner in matrix_runners:
-                if runner not in ALLOWED_BLACKSMITH_RUNNERS:
+                if runner not in ALLOWED_HOSTED_RUNNERS:
                     errors.append(
                         f"{path} job {job_name} matrix runner must use an approved "
-                        f"Blacksmith label, got {runner}"
+                        f"standard GitHub label, got {runner}"
                     )
         publish_npm_block = job_blocks.get("publish-npm", "")
         publish_npm_runners, publish_npm_runner_unsafe = _direct_yaml_key_values(
@@ -4596,7 +4602,7 @@ def validate_workflow_hosting_policy(
             code = line.split("#", 1)[0]
             if re.search(
                 r"(?:^|[\s,{\[\"'])"
-                r"(?:ubuntu-latest|ubuntu-24\.04-arm|windows-latest|macos-latest|macos-\d+(?:-large)?)"
+                r"(?:ubuntu-latest|windows-latest|macos-latest|macos-\d+-large)"
                 r"(?=$|[\s,}\]\"'])",
                 code,
             ):
@@ -4604,7 +4610,7 @@ def validate_workflow_hosting_policy(
                     continue
                 errors.append(
                     f"{path}:{lineno} workflow contains a GitHub-hosted runner alias; "
-                    "use an explicit Blacksmith label"
+                    "use a pinned standard GitHub runner label"
                 )
     return errors
 

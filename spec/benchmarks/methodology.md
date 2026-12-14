@@ -138,12 +138,13 @@ reported).
 
 ## 4. Environment & disclosure protocol
 
-- **Two tiers of numbers:** (a) CI numbers — pinned Blacksmith
-  `blacksmith-4vcpu-ubuntu-2404` runner image,
+- **Two tiers of numbers:** (a) CI numbers — standard GitHub-hosted
+  `ubuntu-24.04` runner image (historical runs used Blacksmith),
   SwiftShader software GL; reproducible from the repo workflow, labeled
   "CI (software GL)"; (b) reference-hardware numbers — one pinned desktop
   spec (documented CPU/GPU/driver/browser build), labeled as such. Never mix
-  tiers in one table. HN's first attack is "benchmarked on a potato/cherry
+  tiers in one table. Treat the runner migration as a new environment, retaining
+  the actual host identity for every older result. HN's first attack is "benchmarked on a potato/cherry
   machine" — pre-empt by publishing both. `benchmarks/README.md` is the shipped
   runbook for both tiers: exact dependency pins against the launch baseline
   directories under `benchmarks/launch_baselines/` (`pyproject.toml`, `uv.lock`,

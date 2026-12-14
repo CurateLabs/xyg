@@ -20,6 +20,10 @@ name: Interactive ceiling benchmark
 on:
   workflow_dispatch:
     inputs:
+      allow_paid_runner:
+        description: "Authorize billed 48 GB macOS compute (up to $115.20 for 720 minutes)."
+        type: boolean
+        default: false
       experiment:
         description: Existing ceiling ladder, mapped comparison, or bounded/100M colored hardware proof.
         type: choice
@@ -64,7 +68,7 @@ permissions:
 jobs:
   ceiling:
     name: Ceiling sweep (Blacksmith macOS M4, 48 GB)
-    if: inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main'
+    if: inputs.allow_paid_runner && (inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main')
     runs-on: blacksmith-12vcpu-macos-15
     timeout-minutes: 720
     steps:

@@ -179,41 +179,28 @@ CurateLabs/xyg is a permanently divergent product repository, not a deployment
 branch of `reflex-dev/xy`. CI therefore retains only workflows whose external
 integrations are owned or explicitly controlled by CurateLabs:
 
-- Every Actions job except the CodSpeed performance job runs on a pinned
-  Blacksmith Linux, ARM, Windows, or macOS runner; the canonical Linux CI image is
-  `blacksmith-4vcpu-ubuntu-2404`, and no workflow may use a GitHub-hosted
-  runner alias. `ci.yml`,
-  `docs.yml`, and `binder.yml` are hard verification paths.
-  Binder builds locally with repo2docker. The main CI test job runs the graph,
-  complete Node host, and chart-scale/pyramid checks directly with Cargo,
-  pytest, and npm; see [build-ci.md](../design/build-ci.md).
-- The sole runner-policy exception is `codspeed.yml`: it is the repository's
-  native performance trend path and uses
-  the dedicated `codspeed-macro` bare-metal runner plus GitHub OIDC to the
-  CurateLabs CodSpeed project. This prevents base/head comparisons from
-  crossing Blacksmith Intel and AMD generations; CodSpeed remains the hosted
-  performance authority.
+- Routine Actions jobs use free standard GitHub-hosted runners because this
+  repository is public. The canonical Linux image is `ubuntu-24.04`, with
+  `ubuntu-24.04-arm`, `windows-2025` and `macos-15` for native platform checks
+  and release builds. Preserve all product-test commands, `merge_group`, and
+  the required `Release surfaces` aggregate when changing runner capacity.
+  `ci.yml`, `docs.yml`, and `binder.yml` remain hard verification paths.
+- `codspeed.yml` retains its dedicated `codspeed-macro` bare-metal measurement
+  job and GitHub OIDC to the CurateLabs CodSpeed project. Ordinary hosted
+  measurements must not be spliced into that hardware-specific trend.
 - `benchmark-refresh.yml` and `ceiling-benchmark.yml` are manual evidence
-  workflows. The ceiling sweep uses the billed
-  `blacksmith-12vcpu-macos-15` Apple Silicon M4 runner (48 GB RAM).
-- `publish.yaml` is the guarded `xyg` release workflow described below.
+  workflows. The ceiling sweep requires 48 GB and therefore retains the billed
+  `blacksmith-12vcpu-macos-15` Apple Silicon M4 runner. Its
+  `allow_paid_runner` input defaults to false; a caller must explicitly enable
+  it. Its 720-minute limit can cost up to $115.20 at $0.16/min. This is the
+  sole paid Blacksmith job allowed by workflow policy.
+- `publish.yaml` retains every guarded platform build and clean-install test.
 
-Playwright browser artifacts are cached on Blacksmith. Chromium-only install
-steps have a ten-minute bound and the three-engine install has a fifteen-minute
-bound; none invokes Playwright's coupled `--with-deps` path. Blacksmith images
-carry the Chromium and Firefox runner libraries. The three-engine job installs
-only WebKit's additional runtime libraries in a separate twenty-minute-bounded
-step. Two runner behaviors are handled there:
-
-- apt's needrestart hook would restart runner services after the install and
-  never return, so it is set to list-only in its configuration (install-deps
-  runs apt through sudo, which drops the environment);
-- the runner's apt mirror is slow and erratic (1 to 20+ minutes for the same
-  ~250 packages), so the downloaded `.deb` files are cached. apt keeps them,
-  a newest-by-prefix cache restore seeds `/var/cache/apt/archives` before
-  install-deps, `apt-get autoclean` drops versions the mirror no longer
-  serves, and a per-run save runs only when the package set changed, so
-  updated Ubuntu packages are retained without an entry per run.
+Playwright browsers use GitHub Actions dependency caches. Chromium-only install
+steps have a ten-minute bound and the three-engine install a fifteen-minute
+bound. Keep browser downloads separate from bounded browser-specific system
+library installation. The existing apt archive cache and needrestart controls
+remain in the three-engine job. Real browser launches prove image compatibility.
 
 `scripts/verify_ci_workflow.py` requires each of these settings. Real browser
 launches remain the dependency proof.
