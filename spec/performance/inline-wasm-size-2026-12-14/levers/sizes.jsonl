@@ -1,0 +1,7 @@
+{"input":"rustc-o2.wasm","flags":"-O3","raw":1885379,"gzip6":786379,"gzip9":785923,"deflateRaw9":785905,"base64_gzip9":1047900}
+{"input":"rustc-o2.wasm","flags":"-Oz","raw":1847604,"gzip6":790346,"gzip9":789975,"deflateRaw9":789957,"base64_gzip9":1053300}
+{"input":"rustc-o2.wasm","flags":"-Os","raw":1876536,"gzip6":787294,"gzip9":786893,"deflateRaw9":786875,"base64_gzip9":1049192}
+{"input":"rustc-s.wasm","flags":"-O3","raw":1824651,"gzip6":765866,"gzip9":765477,"deflateRaw9":765459,"base64_gzip9":1020636}
+{"input":"rustc-s.wasm","flags":"-Oz","raw":1781045,"gzip6":765272,"gzip9":764971,"deflateRaw9":764953,"base64_gzip9":1019964}
+{"input":"rustc-z.wasm","flags":"-O3","raw":1695600,"gzip6":721826,"gzip9":721377,"deflateRaw9":721359,"base64_gzip9":961836}
+{"input":"rustc-z.wasm","flags":"-Oz","raw":1639564,"gzip6":721029,"gzip9":720675,"deflateRaw9":720657,"base64_gzip9":960900}

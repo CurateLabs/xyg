@@ -1,0 +1,144 @@
+{
+  "schema": "xyg-inline-wasm-size-v1",
+  "label": "z",
+  "environment": {
+    "node": "v24.22.3",
+    "browser": "Google Chrome for Testing 149.0.7827.55",
+    "platform": "linux-x64"
+  },
+  "artifact": {
+    "wasmBytes": 1695600,
+    "wasmGzip9Bytes": 721377,
+    "inlineJsBytes": 2284948,
+    "inlineJsGzip9Bytes": 943407
+  },
+  "toHtmlBytes": {
+    "line500": 3161875,
+    "scatter500": 3161912,
+    "density500": 3424743,
+    "density200k": 3507810
+  },
+  "timing": {
+    "line500": {
+      "runs": 3,
+      "ticksReadyMs": {
+        "median": 788.7999997138977,
+        "samples": [
+          854.6000003814697,
+          776.5999999046326,
+          788.7999997138977
+        ]
+      },
+      "clientInitMs": {
+        "median": 507.59999990463257,
+        "samples": [
+          544.4000000953674,
+          499.2999997138977,
+          507.59999990463257
+        ]
+      },
+      "workerBootMs": {
+        "median": 227.19999980926514,
+        "p95": 237.19999980926514,
+        "samples": [
+          237.19999980926514,
+          218.7999997138977,
+          224.69999980926514,
+          231.19999980926514,
+          225,
+          233.2999997138977,
+          230.69999980926514,
+          227.19999980926514,
+          218.90000009536743
+        ]
+      },
+      "tickResolveMs": {
+        "median": 0.09999990463256836,
+        "p95": 0.2999997138977051,
+        "count": 300
+      },
+      "aggregateBin2dMs": {
+        "median": null,
+        "p95": null,
+        "count": 0
+      },
+      "syntheticAggregate1MMs": {
+        "median": null,
+        "p95": null,
+        "count": 0
+      },
+      "tickRequestBytes": 224,
+      "aggregateRequestBytes": 0,
+      "initMessageKeys": [
+        "base64",
+        "expectedAbiVersion",
+        "expectedSceneVersion",
+        "maxArenaBytes",
+        "requestId",
+        "type"
+      ],
+      "pageErrors": []
+    },
+    "density200k": {
+      "runs": 3,
+      "ticksReadyMs": {
+        "median": 825.4000000953674,
+        "samples": [
+          825.4000000953674,
+          832,
+          816.0999999046326
+        ]
+      },
+      "clientInitMs": {
+        "median": 435.7000002861023,
+        "samples": [
+          472.5,
+          434.59999990463257,
+          435.7000002861023
+        ]
+      },
+      "workerBootMs": {
+        "median": 230.09999990463257,
+        "p95": 233.09999990463257,
+        "samples": [
+          229.2000002861023,
+          222.40000009536743,
+          233.09999990463257,
+          230.09999990463257,
+          229.69999980926514,
+          229.39999961853027,
+          230.5,
+          232.2999997138977,
+          231.2000002861023
+        ]
+      },
+      "tickResolveMs": {
+        "median": 0.10000038146972656,
+        "p95": 0.2999997138977051,
+        "count": 300
+      },
+      "aggregateBin2dMs": {
+        "median": 2.3999998569488525,
+        "p95": 6.599999904632568,
+        "count": 30
+      },
+      "syntheticAggregate1MMs": {
+        "median": 174.5,
+        "p95": 187.10000038146973,
+        "count": 15
+      },
+      "tickRequestBytes": 224,
+      "aggregateRequestBytes": 132848,
+      "initMessageKeys": [
+        "base64",
+        "evidenceCapability",
+        "expectedAbiVersion",
+        "expectedSceneVersion",
+        "maxArenaBytes",
+        "requestId",
+        "type"
+      ],
+      "pageErrors": []
+    }
+  }
+}

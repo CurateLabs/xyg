@@ -129,9 +129,9 @@ opt-in except on a wind rose—and
 built-in chart chrome. It does not need a browser or network connection at
 export time.
 
-HTML exports embed a WebAssembly worker (about 2.5 MB) that computes axis
+HTML exports embed a compressed WebAssembly worker (about 1.1 MB) that computes axis
 ticks as the reader pans and zooms. The notebook widget runs the same worker;
-its kernel sends the module (about 1.9 MB) once per browser window over the
+its kernel sends the compressed module (about 0.79 MB) once per browser window over the
 widget connection, so nothing has to be served and saved notebooks do not
 grow. Like every widget message, it reaches each frontend connected to the
 kernel

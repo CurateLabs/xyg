@@ -344,3 +344,130 @@ def test_shared_tick_worker_outlives_partial_facet_teardown(tmp_path: Path) -> N
     assert result["partial"] == 1
     assert result["live"] == 0
     assert result["urls"] == 0
+
+
+# #1131: the inline module ships gzip-compressed and the classic Worker inflates
+# it with DecompressionStream. Rewrites the generated artifact as it is
+# assigned, before the client reads it, to simulate a browser without the API
+# (inside the Worker) or a corrupted payload. Both must fail closed with a
+# stable code and never paint TypeScript ticks.
+_ARTIFACT_REWRITE = """<script>
+window.__xygTickCodes = [];
+let __xygArtifact;
+Object.defineProperty(window, "__xygInlineWasm", {
+  configurable: true,
+  get: () => __xygArtifact,
+  set: (artifact) => {
+    __xygArtifact = %s;
+  },
+});
+window.addEventListener("xy:wasm_ticks_error", (event) => window.__xygTickCodes.push(event.detail?.code), true);
+</script>
+"""
+
+_FAIL_CLOSED_PROBE = """<script>
+(async () => {
+  try {
+    const deadline = Date.now() + 6000;
+    while (!window.__xygTickEvents.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    for (let i = 0; i < 40 && !window.__xygTickCodes.length; i++) await new Promise((r) => setTimeout(r, 50));
+    document.body.setAttribute("data-xy-offline-ticks", JSON.stringify({
+      events: window.__xygTickEvents,
+      codes: [...new Set(window.__xygTickCodes)],
+      states: [...document.querySelectorAll("[data-xy-tick-state]")].map((root) => root.dataset.xyTickState),
+    }));
+  } catch (err) {
+    document.body.setAttribute("data-xy-offline-ticks-error", String((err && err.stack) || err));
+  }
+})();
+</script>
+"""
+
+
+@requires_inline_wasm
+@pytest.mark.parametrize(
+    ("rewrite", "code"),
+    [
+        (
+            '{ ...artifact, classicWorkerSource: "self.DecompressionStream = undefined;"'
+            " + artifact.classicWorkerSource }",
+            "XYG_WASM_DECOMPRESSION_UNAVAILABLE",
+        ),
+        ('{ ...artifact, base64: "AAECAw==" }', "XYG_WASM_INIT_FAILED"),
+        ("{ ...artifact, bytes: artifact.bytes + 1 }", "XYG_WASM_INIT_FAILED"),
+        # Correct gzip and length, wrong digest: file: is a secure context, so
+        # the Worker has crypto.subtle and the SHA-256 check rejects it.
+        ('{ ...artifact, sha256: "0".repeat(64) }', "XYG_WASM_INIT_FAILED"),
+    ],
+    ids=["no-decompression-stream", "corrupt-gzip", "length-mismatch", "sha256-mismatch"],
+)
+def test_inline_module_decode_failures_fail_closed(tmp_path: Path, rewrite: str, code: str) -> None:
+    chromium = find_chromium()
+    if chromium is None:
+        pytest.skip("Chromium unavailable")
+    document = _line_chart().to_html()
+    document = document.replace("</head>", _ARTIFACT_REWRITE % rewrite + "</head>", 1)
+    result = run_browser_probe(
+        chromium,
+        _with_observer(document, _FAIL_CLOSED_PROBE),
+        tmp_path / "offline_tick_decode_failure.html",
+        "data-xy-offline-ticks",
+        label="offline tick decode failure probe",
+        hosted=True,
+    )
+    assert result["events"] == ["ticks_error"]
+    assert result["codes"] == [code]
+    assert result["states"] == ["failed-closed"]
+
+
+_DENSITY_PROBE = """<script>
+window.__xygDensityCodes = [];
+document.addEventListener("xy:wasm_density_no_refinement",
+  (event) => window.__xygDensityCodes.push(event.detail?.code), true);
+(async () => {
+  try {
+    const deadline = Date.now() + 8000;
+    while (!window.__xygDensityCodes.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    document.body.setAttribute("data-xy-offline-ticks", JSON.stringify({
+      density: [...new Set(window.__xygDensityCodes)],
+      ticks: [...new Set(window.__xygTickCodes)],
+    }));
+  } catch (err) {
+    document.body.setAttribute("data-xy-offline-ticks-error", String((err && err.stack) || err));
+  }
+})();
+</script>
+"""
+
+
+@requires_inline_wasm
+def test_inline_density_without_decompression_stream_reports_its_code(tmp_path: Path) -> None:
+    """The density path keeps its overview and names the #1131 failure code."""
+    chromium = find_chromium()
+    if chromium is None:
+        pytest.skip("Chromium unavailable")
+    rng = np.random.default_rng(5)
+    document = xyg.scatter_chart(
+        xyg.scatter(rng.normal(size=20_000), rng.normal(size=20_000), density=True),
+        width=480,
+        height=320,
+    ).to_html()
+    rewrite = (
+        '{ ...artifact, classicWorkerSource: "self.DecompressionStream = undefined;"'
+        " + artifact.classicWorkerSource }"
+    )
+    document = document.replace("</head>", _ARTIFACT_REWRITE % rewrite + "</head>", 1)
+    result = run_browser_probe(
+        chromium,
+        _with_observer(document, _DENSITY_PROBE),
+        tmp_path / "offline_density_decode_failure.html",
+        "data-xy-offline-ticks",
+        label="offline density decode failure probe",
+        hosted=True,
+    )
+    assert result["density"] == ["XYG_WASM_DECOMPRESSION_UNAVAILABLE"]
+    assert result["ticks"] == ["XYG_WASM_DECOMPRESSION_UNAVAILABLE"]

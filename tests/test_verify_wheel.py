@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import importlib.util
 import subprocess
@@ -607,7 +608,8 @@ def _wasm_members(*, tamper: bool = False) -> dict[str, bytes]:
     return {
         "xyg/static/xyg-wasm.wasm": wasm,
         "xyg/static/xyg-wasm-inline.js": (
-            f'globalThis.__xygInlineWasm={{sha256:"{digest}",base64:"{base64.b64encode(wasm).decode()}",'
+            f'globalThis.__xygInlineWasm={{sha256:"{digest}",bytes:{len(wasm)},encoding:"gzip",'
+            f'base64:"{base64.b64encode(gzip.compress(wasm, mtime=0)).decode()}",'
             'classicWorkerSource:"x"};\n'
         ).encode(),
         "xyg/static/xyg-wasm.manifest.json": meta.encode(),

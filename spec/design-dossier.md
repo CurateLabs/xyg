@@ -2935,7 +2935,8 @@ requiring a Rust toolchain — an instant adoption cliff.
   this adds no standalone residency, S5, milestone or release acceptance.
 
 - **Packaged WASM tick assets have one producer and fail early (#1005).** The direct-browser
-  module (`xyg-wasm.wasm`), its inline classic-worker copy (`xyg-wasm-inline.js`), and the
+  module (`xyg-wasm.wasm`), its inline classic-worker copy (`xyg-wasm-inline.js`; the module
+  as gzip+base64 since #1131, its `sha256`/`bytes` still over the uncompressed module), and the
   version/hash manifest (`xyg-wasm.manifest.json`: `sha256`, `bytes`, ABI/Scene/painter
   versions from `spec/wasm/abi.json`) are **generated, never committed**. The single
   producer step is `node js/build.mjs` then `npm run build:wasm` (compile `xyg-wasm`, run

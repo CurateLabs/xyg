@@ -49,12 +49,17 @@ decimated or sampled subset. **No** means the feature needs a live host.
 
 ## Size of a Static Page
 
-The file carries the render client (about 0.85 MB), a 2.5 MB WebAssembly
-module that computes axis ticks and re-bins density samples, and the data as
-base64, which adds a third to the binary size. Density pages embed a bounded
-sample rather than every row. As a guide, a 500-point line chart is about
-3.4 MB, a 200,000-point scatter about 5.5 MB, and a 2-million-point density
-chart about 3.8 MB. XYG warns when the raw embedded data passes 64 MiB.
+The file carries the render client (about 0.85 MB), a compressed 1.1 MB
+WebAssembly module that computes axis ticks and re-bins density samples, and
+the data as base64, which adds a third to the binary size. Density pages embed
+a bounded sample rather than every row. As a guide, a 500-point line chart is
+about 2.0 MB, a 200,000-point scatter about 4.1 MB, and a 2-million-point
+density chart about 2.3 MB. XYG warns when the raw embedded data passes 64 MiB.
+
+The browser unpacks the module with `DecompressionStream`, available in
+Chrome and Edge 80, Firefox 113, and Safari 16.4 or later. In an older browser
+the axes show no tick labels and the chart reports
+`XYG_WASM_DECOMPRESSION_UNAVAILABLE`; XYG never computes ticks another way.
 
 ## Viewing Static Pages in Chat and Other Sandboxed Viewers
 
