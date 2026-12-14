@@ -30,9 +30,15 @@ its acceptance remains gated by #108.
   without sidecar files, including in sandboxed viewers that allow
   `wasm-unsafe-eval` (#1123). Every non-hosted document now embeds the inline
   WebAssembly worker, adding about 2.5 MB per document (and per saved
-  `display="html"` notebook output); the comm-backed notebook widget still
-  needs `widget(wasm_ticks=...)`. `FacetGrid.to_html()` panels with density
+  `display="html"` notebook output). `FacetGrid.to_html()` panels with density
   traces now also start inline density refinement, as single-chart exports do.
+- The default comm-backed notebook widget paints Rust/WASM axis ticks that
+  follow pan and zoom without `widget(wasm_ticks=...)` or any served asset
+  (#1123), verified in JupyterLab 4.5 and Notebook 7.5. The kernel sends the checked
+  WebAssembly module (about 1.9 MB) once per page over the widget comm as one
+  binary buffer, shared by every widget on that page; it is not stored in
+  widget state or saved notebooks. A notebook reopened without its kernel
+  shows no ticks until the cell is re-run.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

@@ -64,8 +64,9 @@ and [Benchmarks](/docs/xy/overview/benchmarks/) for scoped evidence.
 - Linked views synchronize viewport axes, and facet selections with
   `facet_chart(..., link_select=True)`; cross-filtering of data is built by the
   application through callbacks in a live host.
-- The default notebook widget draws no axis ticks or tick labels unless given
-  `chart.widget(wasm_ticks=...)`
+- The notebook widget fetches its tick resolver from the running kernel, so a
+  notebook reopened without its kernel draws no axis ticks or tick labels
+  until the cell is re-run
   ([#1123](https://github.com/CurateLabs/xyg/issues/1123)). See
   [Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/).
 - Facets support display/export and shared domains but not `Chart` append,

@@ -221,7 +221,28 @@ Workers, so this does not occur. `to_html()` embeds the artifact whenever `wasm_
 `FacetGrid.to_html()` always embeds it; the notebook `display="html"` srcdoc
 iframe inherits this. A document without the artifact (a source checkout with
 no wasm32 build) or a host CSP without `wasm-unsafe-eval` keeps failing closed.
-The comm-backed notebook widget still needs `widget(wasm_ticks=...)`.
+
+The comm-backed notebook widget (`FigureWidget`, including the graph widget)
+uses the same artifact without embedding it in widget state (#1123). When
+hosted `wasm_ticks` are not given and the kernel's install carries
+`xyg-wasm-inline.js` whose decoded bytes match its SHA-256, the widget syncs
+only that digest in the private `_inline_wasm` trait (kept off `spec` so
+appends and chunked frames cannot drop it). `render` then asks for the
+artifact with one `xyg_inline_wasm_request` custom message naming the digest;
+the kernel replies `xyg_inline_wasm` with the digest and classic Worker source
+as JSON strings and the optimized module as one raw binary comm buffer (no
+base64, no JSON numbers). The browser caches the reply on the page global,
+keyed by digest, so every widget model of that XYG build on the page shares
+one transfer; concurrent mounts share the in-flight request, and a request
+unanswered after 15 s (its model closed, or the kernel went away) may be
+re-sent by the next mount. Each widget model starts one inline tick Worker,
+shared by that model's views, because anywidget imports the client ESM once
+per model and Worker instances cannot cross module instances. A reply whose
+digest differs, an install with no artifact, or no live comm (a notebook
+reopened without its kernel) leaves the axes failed-closed with
+`xy:wasm_ticks_error`; until the reply arrives the axes paint no ticks.
+`widget(wasm_ticks=...)` still selects the hosted module Worker and never
+requests the inline artifact.
 
 Outside that embedded, checked Blob Worker, the shared client never uses eval,
 Blob/data Workers, guessed paths, a CDN, implicit asset lookup, synchronous

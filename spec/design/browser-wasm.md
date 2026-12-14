@@ -57,8 +57,10 @@ paints no synthetic ticks. A canonical Rust Scene may instead carry tagged
 resolved tick descriptors, which ChartView consumes without recomputation.
 Self-contained
 HTML (default `to_html()`, `FacetGrid.to_html()`, and the srcdoc notebook
-iframe) resolves ticks through the embedded inline classic Worker since #1123;
-see the api spec's "Dynamic viewport ticks". Hosted `to_html()`, notebook widgets, and
+iframe) resolves ticks through the embedded inline classic Worker since #1123,
+and the comm-backed notebook widget receives that same checked module once per
+page over its binary comm and runs it in the same classic Worker; see the api
+spec's "Dynamic viewport ticks". Hosted `to_html()`, notebook widgets, and
 application-host embeds attach when they explicitly serve the packaged `wasm-worker.js` and
 `xyg-wasm.wasm` files at explicit same-origin URLs (`workerUrl` stays required;
 there is no path guessing or CDN). The M2-claimed delivery and its
