@@ -18,6 +18,7 @@ routing contract.
 | `xyg.export.write_image(fig, path, ...)` | `python/xyg/export.py:1069` | |
 | `xyg.write_images(figs, paths, ...)` | `python/xyg/export.py:533` | batch, §8 |
 | `xyg.export_config(...)` | `python/xyg/components.py:3474` | declarative defaults, no I/O |
+| `xyg.export.declare_frame_downloads(html)` | `python/xyg/export.py` | marks a `to_html()` document as framed with `allow-downloads` (§1.1) |
 | `xyg.Engine` | `python/xyg/export.py:27` | §3 |
 
 `to_image` / `write_image` are **methods**, not package-level functions:
@@ -45,7 +46,7 @@ not `Engine.default` to the browser, so `Engine.auto` there means Chromium, not
 `ExportConfig` is pure description. Beyond seeding the Python defaults above it
 governs the client modebar's download menu (formats and order, filename
 basename); `pdf` and `html` are accepted in `formats=` but are Python-side only
-and are skipped in the browser menu (`js/src/53_interaction.ts:1318-1332`, where
+and are skipped in the browser menu (`js/src/53_interaction.ts:1321-1335`, where
 `EXPORT_ITEMS` enumerates only png/jpeg/webp/svg/csv and the build loop drops any
 configured name with no entry). With no `export` spec the menu falls back to
 `["png", "svg", "csv"]`; an explicit empty list hides the download items.
@@ -86,7 +87,9 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
      trigger, not `<body>`.
    - A frame's download policy is unknown unless the frame's builder vouches
      for it. A host that creates the iframe with `allow-downloads` adds
-     `<meta name="xyg-frame-downloads" content="allowed">` to the document.
+     `<meta name="xyg-frame-downloads" content="allowed">` to the document,
+     with `xyg.export.declare_frame_downloads(html)` (idempotent; reached
+     through the module and not re-exported from `xyg`, like `to_image`).
      The client honors that only when the frame's parent is the top-level
      page (`window.parent === window.top`), because a frame cannot vouch for
      its ancestors. The notebook `display="html"` iframe (`notebook_iframe`)
@@ -101,16 +104,24 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    `img-src data:`. Images over 32 MiB (`EXPORT_PREVIEW_MAX_BYTES`) get no
    preview; the status line says the image is too large and suggests a lower
    export scale. A failed `FileReader` or an `<img>` that will not decode
-   writes a visible "preview could not be created" status. SVG and CSV get a Copy button, and PNG gets one where
-   `ClipboardItem` exists. CSV also shows a read-only text area. Copy tries
+   writes a visible "preview could not be created" status and removes the
+   image. SVG and CSV get a Copy button, and PNG gets one where
+   `ClipboardItem` exists; JPEG and WebP get none. CSV also shows a
+   read-only text area. The instruction line names only what is on screen:
+   "right-click or long-press the image" while a preview shows, and "copy
+   it below" only when a Copy button exists. An image with neither says the
+   viewer offers no other way to save it. Copy tries
    `navigator.clipboard` and, for text, falls back to `execCommand("copy")`
    on the selected text area, because a sandboxed frame's permissions policy
    usually blocks the async Clipboard API. The status line says "Copied" only
-   when one of those calls confirmed the write. Otherwise it says the viewer
-   blocked clipboard access and reveals and selects the text for a manual
-   copy. Escape or the close button dismisses it and returns focus to the
-   export trigger. Under `@media (pointer:coarse)`, notice and dialog buttons
-   are at least 44 px square. Neither element is serialized into SVG/PNG
+   when one of those calls confirmed the write. If the export text cannot
+   be read, the status is `text-failed` ("nothing was copied"), not a
+   clipboard failure. Otherwise it says the viewer blocked clipboard access
+   and reveals and selects the text for a manual copy. Escape or the close
+   button dismisses it and returns focus to the export trigger, or to the
+   plot or chart root if the trigger cannot take focus. Under
+   `@media (pointer:coarse)`, notice and dialog buttons are at least 44 px
+   square. Neither element is serialized into SVG/PNG
    exports, and `destroy()` removes both.
 
 **Why "auto" offers rather than detects.** A page cannot read its frame's

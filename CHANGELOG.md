@@ -43,10 +43,12 @@ its acceptance remains gated by #108.
   options" notice. The notice closes itself after 12 s, pauses under the
   pointer or focus, and closes on Escape. A host that creates the frame with
   `allow-downloads` suppresses the notice with
-  `<meta name="xyg-frame-downloads" content="allowed">`, as the notebook
-  iframe and Streamlit example now do. The notice's in-chart dialog shows the image to save by hand and
-  copies SVG/CSV (and PNG where the browser allows) to the clipboard,
-  reporting only confirmed copies. New `export_config(delivery="auto" |
+  `xyg.export.declare_frame_downloads(html)`, which adds
+  `<meta name="xyg-frame-downloads" content="allowed">`; the notebook iframe
+  and Streamlit example now do this. The notice's in-chart dialog shows the
+  image to save by hand and copies SVG/CSV (and PNG where the browser allows)
+  to the clipboard. It reports only confirmed copies, and its instructions
+  name only the options it actually shows. New `export_config(delivery="auto" |
   "download" | "dialog")` drops the notice or skips the download. The
   notebook `display="html"` iframe now grants `allow-downloads` and
   `clipboard-write`. Docs now say what the browser CSV holds: the embedded,

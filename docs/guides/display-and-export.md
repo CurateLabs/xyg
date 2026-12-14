@@ -145,13 +145,21 @@ document.addEventListener("xy:export", (event) => {
 });
 ~~~
 
-If your page builds the iframe itself and grants `allow-downloads`, add
-`<meta name="xyg-frame-downloads" content="allowed">` to the chart document.
-The notice is then skipped when the iframe sits directly in the top-level
-page. The notebook `display="html"` iframe does this, and so does the
-Streamlit example. A notebook nested inside another frame, such as in VS Code
-or Colab, still shows the notice, because it cannot know whether its outer
-frame allows downloads.
+If your page builds the iframe itself and grants `allow-downloads`, declare it
+so the notice is not shown:
+
+~~~python
+from xyg.export import declare_frame_downloads
+
+html = declare_frame_downloads(chart.to_html())
+~~~
+
+This adds `<meta name="xyg-frame-downloads" content="allowed">` to the
+document. The notice is then skipped when the iframe sits directly in the
+top-level page. The notebook `display="html"` iframe does this, and so does
+the Streamlit example. A notebook nested inside another frame, such as in VS
+Code or Colab, still shows the notice, because it cannot know whether its
+outer frame allows downloads.
 
 ## Standalone HTML
 

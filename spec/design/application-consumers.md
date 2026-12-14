@@ -33,8 +33,8 @@ Rust/WASM Worker embedded in the document (#1123); a missing or rejected
 artifact fails closed, and an iframe must not guess Worker URLs or invent
 JavaScript ticks. Hosted tick tests must serve explicit same-origin packaged
 Worker/WASM URLs. Streamlit's component iframe grants `allow-downloads`, so the
-example adds `<meta name="xyg-frame-downloads" content="allowed">` to the
-document. The modebar then downloads without the "may block downloads" notice
+example passes the document through `xyg.export.declare_frame_downloads`,
+which adds `<meta name="xyg-frame-downloads" content="allowed">`. The modebar then downloads without the "may block downloads" notice
 ([`../api/export.md`](../api/export.md) §1.1). The browser smoke asserts the
 iframe's sandbox flag, a real modebar CSV download, and the absence of the
 notice.
