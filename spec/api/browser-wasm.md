@@ -245,19 +245,18 @@ page cache lives); a host that renders each output in its own iframe has one
 nonce, and one transfer, per output. The kernel serves the module at most once
 per page nonce per 10 s, across all widgets, and to at most 8 distinct nonces
 per 10 s kernel-wide; requests without a usable nonce share one kernel-wide
-key. The page's slot is reserved before the module send and released if
-the send raises. Widget comm messages are broadcast to every frontend
-connected to the kernel, so each module transfer and each throttled reply reaches all of them: with F
-connected frontends a transfer (including one triggered by a reload) costs
-about 1.9 MB × F. Any other
-request inside that window gets a module-less control reply
-`{"throttled": true, "retry_after": s}` (`retry_after` is a control field,
-not chart data, and is at least 0.001 s). A busy kernel answering N queued
-requests from one page therefore sends the module once, and a reload or
-another tab (a new nonce) is served at once. The client re-asks through the
-same model after `retry_after`, clamped to 0.25..15 s, with 1 s for a
-non-numeric value; each model holds at most one pending re-send, and a newer
-throttled reply replaces it.
+key. The page's slot is reserved before the module send and released if the
+send raises. Widget comm messages are broadcast to every frontend connected to
+the kernel, so each module transfer and each throttled reply reaches all of
+them: with F connected frontends a transfer (including one triggered by a
+reload) costs about 1.9 MB × F. Any other request inside that window gets a
+module-less control reply `{"throttled": true, "retry_after": s}`
+(`retry_after` is a control field, not chart data, and is at least 0.001 s). A
+busy kernel answering N queued requests from one page therefore sends the
+module once, and a reload or another tab (a new nonce) is served at once. The
+client re-asks through the same model after `retry_after`, clamped to 0.25..15
+s, with 1 s for a non-numeric value; each model holds at most one pending
+re-send, and a newer throttled reply replaces it.
 
 A mount shares any request sent by any model in the last 15 s. Request times
 and retry backoff (15 s doubling to 120 s) are tracked per model, so a request
