@@ -79,9 +79,11 @@ of the same XYG build on that page reuses the cached reply, so the cost is
 about 2 MB per page (per JupyterLab window or Notebook 7 browser tab, verified
 with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8; VS Code notebooks use the
 same anywidget path but are unverified), not per widget, and nothing is added
-to saved notebooks. A widget re-serves the module at most once per 10 s; a
-reload or second tab inside that window gets a throttled reply and asks again
-after `retry_after`. Each
+to saved notebooks. The kernel serves the module at most once per page (named
+by a random nonce in each request) per 10 s, across all widgets, so a busy
+kernel answering many queued requests from one page still sends it once; the
+other requests get a small throttled reply. A reload or another tab is a new
+page and costs one more transfer. Each
 widget model then compiles the module in its own Worker (anywidget imports the
 client once per model), which costs compile time and Worker memory per widget
 rather than transfer. Delivery through a shared widget model trait was
