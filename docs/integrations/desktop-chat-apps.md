@@ -1,0 +1,141 @@
+---
+title: Desktop Chat Apps (MCP)
+description: Show interactive XYG charts of local files inside Claude Desktop and ChatGPT Desktop with the local xyg mcp server.
+---
+
+# Desktop Chat Apps (MCP)
+
+`xyg mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io)
+server. A desktop chat app starts it on your computer, and the assistant can
+then chart CSV, TSV, Parquet, and Arrow files from folders you allow. XYG
+hosts nothing: files are read and compiled on your machine, and the chart
+reaches only the chat app that called the tool.
+
+Each chart result contains:
+
+- an interactive chart shown inline, in apps that support
+  [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview);
+- a preview image, for apps that show only text and images;
+- the path of a saved standalone HTML file with the full chart.
+
+**Status:** new and not yet verified inside Claude Desktop or ChatGPT
+Desktop. Rendering has been tested against the MCP Apps protocol in a sandboxed
+browser frame. Whether axis tick labels appear depends on whether the app's
+frame allows WebAssembly (see [Limits](#limits)). `xyg mcp` ships in the first
+release after this page; until then, run it from a source checkout (below).
+
+## Install
+
+The server needs the optional `mcp` extra. With [uv](https://docs.astral.sh/uv/)
+no separate install step is needed:
+
+~~~bash
+uvx --from "xyg[mcp]" xyg mcp --help
+~~~
+
+Or install it into an environment with `pip install "xyg[mcp]"` and run
+`xyg mcp`. From a source checkout, use
+`uv run --directory /path/to/xyg --extra mcp xyg mcp`.
+
+Options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--root DIR` | your home directory | Folder the tools may read. Repeat for several. Relative paths resolve against the first. |
+| `--output-dir DIR` | `~/.cache/xyg/mcp` | Where saved HTML charts go. |
+| `--max-file-mb MB` | `256` | Largest file a tool reads. |
+| `--inline-budget CHARS` | `120000` | Largest result that carries chart data inline. Larger charts load in chunks. |
+
+Prefer a narrow `--root` (a data folder) over your whole home directory.
+
+## Claude Desktop
+
+Open **Settings → Developer → Edit Config** and add the server to
+`claude_desktop_config.json`, then restart Claude Desktop:
+
+~~~json
+{
+  "mcpServers": {
+    "xyg": {
+      "command": "uvx",
+      "args": ["--from", "xyg[mcp]", "xyg", "mcp", "--root", "/Users/you/data"]
+    }
+  }
+}
+~~~
+
+On Windows use a path such as `"C:\\Users\\you\\data"`. If Claude Desktop
+cannot find `uvx`, give its full path (`which uvx` or `where uvx`).
+
+Then ask, for example: "Plot `sales.csv` as a line chart of `date` vs
+`revenue`, colored by `region`." Allow the tool and the app display when asked.
+
+## ChatGPT Desktop
+
+ChatGPT Desktop reads local MCP servers from its Codex configuration,
+`~/.codex/config.toml`:
+
+~~~toml
+[mcp_servers.xyg]
+command = "uvx"
+args = ["--from", "xyg[mcp]", "xyg", "mcp", "--root", "/Users/you/data"]
+~~~
+
+This route is **unverified**. Reports say local servers configured this way
+appear in Codex sessions but may not appear in ordinary chats. If the tools
+are missing, use Codex or Claude Desktop.
+
+## Tools
+
+`chart_file` charts one file:
+
+| Argument | Required | Meaning |
+| --- | --- | --- |
+| `path` | yes | File inside an allowed root |
+| `kind` | yes | `scatter`, `line`, `area`, `bar`, `histogram`, or `density` |
+| `x` | yes | X column (histogram: the values) |
+| `y` | except histogram | Y column |
+| `color` | no | A column (categories or a colormap; line/area split into series) or a CSS color |
+| `title`, `x_label`, `y_label` | no | Text; axis labels default to the column names |
+| `bins` | no | Histogram bin count, 1–1000 |
+
+`chart_spec` takes a small description with several marks:
+
+~~~json
+{
+  "data": {"path": "measurements.csv"},
+  "marks": [
+    {"type": "line", "x": "t", "y": "mean", "name": "mean"},
+    {"type": "scatter", "x": "t", "y": "value", "color": "#888"}
+  ],
+  "title": "Measurements",
+  "height": 360
+}
+~~~
+
+`data` may instead be `{"columns": {"name": [values]}}` for up to 20,000 inline
+values; larger data should be saved to a file. Use `density` for scatter data
+with very many points.
+
+## Limits
+
+- The inline chart is a [static page](/docs/xy/guides/static-html-vs-live-hosts/):
+  pan, zoom, hover, legend, and selection work; there are no Python callbacks
+  and no re-decimation on zoom.
+- Axis tick labels and density zoom refinement use WebAssembly. If the chat
+  app's frame does not allow it, the chart appears without tick labels. The
+  saved HTML file always has them in a normal browser.
+- Results are kept under about 120,000 characters, because Claude stops
+  passing larger results to the app. Larger charts stream to the view in
+  chunks, and the preview image is dropped first when space runs out.
+- Modebar downloads may do nothing inside the app frame
+  ([#1124](https://github.com/CurateLabs/xyg/issues/1124)); open the saved HTML
+  instead.
+- Only stdio is supported. A self-hosted HTTP mode for ChatGPT on the web and a
+  one-click Claude Desktop bundle are future work.
+
+## Related
+
+- [Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/)
+- [Display and Export](/docs/xy/guides/display-and-export/)
+- [Serving, CSP, and Offline Use](/docs/xy/guides/serving-csp-and-offline-use/)

@@ -15,6 +15,20 @@ its acceptance remains gated by #108.
 
 ## [Unreleased]
 
+### Added
+
+- `xyg mcp`, a local stdio MCP server behind the new optional `xyg[mcp]`
+  extra and the package's first console script, `xyg` (#1125). Its
+  `chart_file` and `chart_spec` tools chart local CSV/TSV/Parquet/Arrow files
+  or small inline tables. Each result returns an MCP Apps view
+  (`ui://xyg/chart`: the offline client loaded once, chart payload per call as
+  base64 typed buffers), a native PNG preview when it fits a 120,000-character
+  budget, and a saved standalone HTML file. Paths must resolve inside
+  `--root` folders. Rendering inside Claude Desktop and ChatGPT Desktop is not
+  yet verified; see `spec/design/mcp-server.md` and
+  `docs/integrations/desktop-chat-apps.md`. The release artifact metadata
+  policy now allows exactly this one extra.
+
 ### Removed
 
 - **Breaking:** removed Reflex support, including `reflex_xy`, `xyg[reflex]`,

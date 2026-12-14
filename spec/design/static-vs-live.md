@@ -3,7 +3,7 @@
 Status: current-state inventory (2026-12-14). Public companion:
 `docs/guides/static-html-vs-live-hosts.md`. Open gaps: #1123 (offline ticks; static pages fixed, default widget open),
 #1124 (downloads in sandboxed hosts), #1125 (local MCP server for desktop chat
-apps).
+apps; first increment in [mcp-server.md](mcp-server.md), desktop spike open).
 
 ## 1. Definitions
 
@@ -82,7 +82,12 @@ the density overview (`xy:wasm_density_no_refinement`). After #1123 the same har
 showed Rust/WASM ticks (`data-xy-tick-state="rust-wasm"`) on line, density, and
 four-panel facet exports, opened from `file:` and inside the sandboxed iframe;
 without it the axes fail closed as before. Whether Claude's and ChatGPT's
-frames allow `wasm-unsafe-eval` is unverified. The document's own meta CSP only
+frames allow `wasm-unsafe-eval` is unverified. The MCP Apps view (`xyg mcp`,
+[mcp-server.md](mcp-server.md)) is this page delivered as a cached template
+plus a per-call payload; under the ext-apps spec's default host CSP (no
+`wasm-unsafe-eval`, no `worker-src`) it paints with ticks failed closed, and
+with both allowed it shows Rust/WASM ticks (`tests/test_mcp_view_browser.py`).
+The document's own meta CSP only
 narrows the host's. Modebar downloads are inert where frames withhold download
 permission (#1124).
 
