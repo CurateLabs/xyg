@@ -28,9 +28,11 @@ The example builds deterministic representative chart families, supports app
 reruns and native exports, and displays the shared browser client. The iframe
 supports browser-side pan, zoom and hover. Its HTML is a snapshot: it has no
 Python callback, cross-frame selection bridge or incremental streaming promise.
-A rerun produces a fresh document. A missing dynamic tick attachment fails
-closed; an iframe must not guess Worker URLs or invent JavaScript ticks.
-Hosted tick tests must serve explicit same-origin packaged Worker/WASM URLs.
+A rerun produces a fresh document. Its ticks resolve through the inline
+Rust/WASM Worker embedded in the document (#1123); a missing or rejected
+artifact fails closed, and an iframe must not guess Worker URLs or invent
+JavaScript ticks. Hosted tick tests must serve explicit same-origin packaged
+Worker/WASM URLs.
 
 The AppTest module skips when the optional Streamlit framework is absent, as
 in the minimal Python-floor lane (XYG plus pytest only). The required application

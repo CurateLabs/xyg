@@ -59,14 +59,18 @@ export async function qualifyStreamlitGraphForge(browser, url, output, paint) {
     // PageRank defaults encode the score in size and keep neutral paint.
     const pixels = await paint(frame, kind === 'graphforge-pagerank');
     assert.ok(pixels > 5, `${kind}: no graph paint pixels`);
+    // The stock snapshot resolves Rust ticks through its embedded inline
+    // Worker (#1123); it must start no density refinement.
+    await frame.waitForFunction(() => !!globalThis.graphforgeAttached[0]._wasmTicks);
     const state = await frame.evaluate(() => {
       const view = globalThis.graphforgeAttached[0];
       return { live: !!view.gl && !view._destroyed, comm: view.comm == null,
-        workers: !!view._wasmTicks || !!view._wasmDensity, csp: globalThis.graphforgeCsp };
+        ticks: view.root?.dataset.xyTickState, density: !!view._wasmDensity, csp: globalThis.graphforgeCsp };
     });
     assert.equal(state.live, true);
     assert.equal(state.comm, true, 'stock snapshot must have no Python comm');
-    assert.equal(state.workers, false);
+    assert.equal(state.ticks, 'rust-wasm');
+    assert.equal(state.density, false);
     violations.push(...state.csp);
     const { frameTree } = await cdp.send('Page.getFrameTree');
     const frameId = frameTree.childFrames[0].frame.id;
