@@ -28,7 +28,7 @@ concurrency:
 jobs:
   release_surface_changes:
     name: Classify release-surface changes
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
       required: ${{ steps.classify.outputs.required }}
     steps:
@@ -61,7 +61,7 @@ jobs:
     name: Matplotlib 3.11 reference compatibility
     needs: [release_surface_changes, wasm_assets]
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +118,7 @@ jobs:
   test:
     name: Test (Rust + Python + JS)
     needs: wasm_assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -633,7 +633,7 @@ jobs:
   # with missing or stale assets, and a failed/skipped producer fails the aggregate.
   wasm_assets:
     name: Packaged WASM assets (single producer)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -678,7 +678,7 @@ jobs:
   wasm_foundation:
     name: Direct browser Rust/WASM foundation (wasm32-unknown-unknown)
     needs: wasm_assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -844,7 +844,7 @@ jobs:
     name: Accessibility + cross-browser conformance
     needs: release_surface_changes
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -928,7 +928,7 @@ jobs:
   python_floor:
     name: Python 3.11 floor
     needs: wasm_assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1005,7 +1005,7 @@ jobs:
   benchmark_vs:
     name: Cross-library benchmark (${{ matrix.name }})
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     # The slowest group (native-and-webgl) takes about 5 minutes when installs are
     # healthy; leave room for install retries and a slow runner, not a hang.
     timeout-minutes: 25
@@ -1145,7 +1145,7 @@ jobs:
     name: Benchmark methodology suites
     needs: wasm_assets
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1264,7 +1264,7 @@ jobs:
   benchmark:
     name: Merge and verify benchmark reports
     if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     needs: [benchmark_vs, benchmark_methodology]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1322,7 +1322,7 @@ jobs:
     name: Authored Scene cross-host evidence
     needs: release_surface_changes
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1354,7 +1354,7 @@ jobs:
     name: Source distribution
     needs: [release_surface_changes, wasm_assets]
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1460,7 +1460,7 @@ jobs:
       - benchmark_vs
       - benchmark_methodology
       - benchmark
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1496,9 +1496,9 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - blacksmith-4vcpu-ubuntu-2404
-          - blacksmith-4vcpu-ubuntu-2404-arm
-          - blacksmith-4vcpu-windows-2025
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1607,7 +1607,7 @@ jobs:
     name: Install without Rust (clear error)
     needs: release_surface_changes
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

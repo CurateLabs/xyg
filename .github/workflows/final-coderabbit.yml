@@ -21,7 +21,7 @@ concurrency:
 jobs:
   request:
     name: Optional CodeRabbit review authorization
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       checks: read
       contents: read
