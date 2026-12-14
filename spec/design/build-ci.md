@@ -1,4 +1,4 @@
-# Native build tools and Blacksmith CI
+# Native build tools and GitHub Actions CI
 
 Cargo (`Cargo.toml` / `Cargo.lock`) owns the Rust build. Python tests use
 pytest in the uv environment; Node bindings use npm and the same release
@@ -220,7 +220,7 @@ native/WASM equivalence and HTML exports as well as graph kernels.
 
 ## Runners and revisit triggers
 
-The main graph checks use `blacksmith-4vcpu-ubuntu-2404`, Rust 1.96.0 from
+The main graph checks use `ubuntu-24.04`, Rust 1.96.0 from
 `rust-toolchain.toml`, Node 22, and the locked uv environment. Runner exceptions
 and release gates remain in
 [production-readiness.md](../process/production-readiness.md).
@@ -394,3 +394,17 @@ Jupyter runtime/profile directories and credentials. Missing paths, conditional
 or continued upload, masked execution and removed verifier must fail the workflow
 validator. The bounded source-checkout proof does not qualify broader notebook
 versions/platforms, massive-scale performance, exports or accessibility.
+
+## CI spending
+
+Routine CI and release jobs run on standard GitHub-hosted Ubuntu 24.04, Windows
+2025, and macOS 15 images. Their compute is free for this public repository.
+Runner architecture and release targets are unchanged. GitHub's spending budget
+does not govern external runner charges; Blacksmith has a separate organization
+Actions limit of $0 with **Block new work**.
+
+The dedicated CodSpeed measurement host remains the performance authority. The
+manual ceiling benchmark retains its 48 GB M4 host and is blocked by that $0
+limit unless an operator explicitly authorizes a paid measurement. Ordinary
+performance results from the replacement runners must name their actual host
+and must not be compared as the same environment as historical Blacksmith runs.

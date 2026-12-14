@@ -86,7 +86,7 @@ check Python build helpers through the root project configuration.
 ## CI and deployment
 
 `.github/workflows/docs.yml` builds and verifies the documentation on the
-pinned Blacksmith Linux runner. It installs the root checkout, native core,
+pinned standard GitHub-hosted Linux runner. It installs the root checkout, native core,
 shared client, and locked Starlight dependencies; runs source checks, static
 build, built-output validators, checkout quickstart, Chromium smoke, and
 quality hooks; and retains the verified `docs/app/dist/` site as an artifact.

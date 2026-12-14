@@ -179,28 +179,23 @@ CurateLabs/xyg is a permanently divergent product repository, not a deployment
 branch of `reflex-dev/xy`. CI therefore retains only workflows whose external
 integrations are owned or explicitly controlled by CurateLabs:
 
-- Every Actions job except the CodSpeed performance job runs on a pinned
-  Blacksmith Linux, ARM, Windows, or macOS runner; the canonical Linux CI image is
-  `blacksmith-4vcpu-ubuntu-2404`, and no workflow may use a GitHub-hosted
-  runner alias. `ci.yml`,
-  `docs.yml`, and `binder.yml` are hard verification paths.
-  Binder builds locally with repo2docker. The main CI test job runs the graph,
-  complete Node host, and chart-scale/pyramid checks directly with Cargo,
-  pytest, and npm; see [build-ci.md](../design/build-ci.md).
-- The sole runner-policy exception is `codspeed.yml`: it is the repository's
-  native performance trend path and uses
-  the dedicated `codspeed-macro` bare-metal runner plus GitHub OIDC to the
-  CurateLabs CodSpeed project. This prevents base/head comparisons from
-  crossing Blacksmith Intel and AMD generations; CodSpeed remains the hosted
-  performance authority.
-- `benchmark-refresh.yml` and `ceiling-benchmark.yml` are manual evidence
-  workflows. The ceiling sweep uses the billed
-  `blacksmith-12vcpu-macos-15` Apple Silicon M4 runner (48 GB RAM).
+- Routine Actions jobs use explicit standard GitHub-hosted Ubuntu 24.04, ARM,
+  Windows 2025, and macOS 15 images. Their compute is free for this public
+  repository. `ci.yml`, `docs.yml`, and `binder.yml` retain their hard gates.
+  Native target architectures, release checks, and merge-queue triggers remain
+  unchanged; see [build-ci.md](../design/build-ci.md).
+- CodSpeed keeps its dedicated `codspeed-macro` bare-metal runner and GitHub
+  OIDC. Its measurements remain the performance authority; new standard-runner
+  evidence names the new host and is not a continuation of old Blacksmith timing.
+- `benchmark-refresh.yml` and `ceiling-benchmark.yml` remain manual evidence
+  workflows. The ceiling sweep retains the 48 GB M4 Blacksmith runner. The
+  organization's $0 Blacksmith Actions hard limit blocks paid runs until an
+  operator explicitly authorizes a measurement.
 - `publish.yaml` is the guarded `xyg` release workflow described below.
 
-Playwright browser artifacts are cached on Blacksmith. Chromium-only install
+Playwright browser artifacts use GitHub Actions caching. Chromium-only install
 steps have a ten-minute bound and the three-engine install has a fifteen-minute
-bound; none invokes Playwright's coupled `--with-deps` path. Blacksmith images
+bound; none invokes Playwright's coupled `--with-deps` path. GitHub-hosted images
 carry the Chromium and Firefox runner libraries. The three-engine job installs
 only WebKit's additional runtime libraries in a separate twenty-minute-bounded
 step. Two runner behaviors are handled there:
