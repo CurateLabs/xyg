@@ -110,6 +110,7 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
     // A worker that traps after start-up reports a terminal code; later
     // mounts must start a fresh worker rather than borrow a dead one.
     view.root?.addEventListener("xy:wasm_ticks_error", (event: Event) => {
+      if (event.target !== view.root) return;
       const code = (event as CustomEvent).detail?.code;
       if (code === "XYG_WASM_TRAP" || code === "XYG_WASM_NOT_READY" || code === "XYG_WASM_DISPOSED") {
         retireInlineTickWorker(share.entry);
@@ -176,6 +177,7 @@ function provisionTicks(
 ) {
   try {
     const worker = createWorker();
+    let installed = false;
     void attachWasmTicks(view, { worker, workerOwnership }).then((handle) => {
       // Release this attachment's borrowed share when the handle is disposed
       // (ChartView.destroy -> handle.destroy -> dispose). Kept local to this
@@ -184,11 +186,14 @@ function provisionTicks(
       (handle as { dispose: () => Promise<void> }).dispose = async () => {
         try { await dispose(); } finally { release(); }
       };
-      if (view._destroyed) void handle.dispose();
+      installed = true;
+      if (view._destroyed) { void handle.dispose(); return; }
       (globalThis as { __xygWasmTicks?: unknown }).__xygWasmTicks = handle;
       if (typeof observer === "function") observer({ phase: "ticks_ready", diagnostics: handle.diagnostics() });
     }).catch((cause) => {
-      release();
+      // A failure after installation (an observer throwing) must not release
+      // a share the live handle still uses; its dispose releases it.
+      if (!installed) release();
       const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
       const message = cause instanceof Error ? cause.message : "wasm tick provisioning failed";
       if (typeof observer === "function") observer({ phase: "ticks_error", code, message });

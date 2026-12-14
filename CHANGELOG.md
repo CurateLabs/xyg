@@ -31,7 +31,8 @@ its acceptance remains gated by #108.
   `wasm-unsafe-eval` (#1123). Every non-hosted document now embeds the inline
   WebAssembly worker, adding about 2.5 MB per document (and per saved
   `display="html"` notebook output); the comm-backed notebook widget still
-  needs `widget(wasm_ticks=...)`.
+  needs `widget(wasm_ticks=...)`. `FacetGrid.to_html()` panels with density
+  traces now also start inline density refinement, as single-chart exports do.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

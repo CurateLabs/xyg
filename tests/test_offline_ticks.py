@@ -290,3 +290,57 @@ def test_notebook_html_iframe_paints_rust_ticks(tmp_path: Path) -> None:
         hosted=True,
     )
     assert result == {"state": "rust-wasm"}
+
+
+_FACET_LIFECYCLE_PROBE = """<script>
+(async () => {
+  try {
+    const deadline = Date.now() + 6000;
+    while (window.__xygTickEvents.length < 4 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const live = () => window.__xygWorkers.filter((worker) => !worker.terminated).length;
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 10)); };
+    const views = window.__xygFacetViews;
+    const before = { workers: window.__xygWorkers.length, live: live() };
+    views.slice(0, 3).forEach((view) => view.destroy());
+    await settle();
+    const partial = live();
+    views[3].destroy();
+    for (let i = 0; i < 100 && live(); i++) await new Promise((r) => setTimeout(r, 10));
+    document.body.setAttribute("data-xy-offline-ticks", JSON.stringify({
+      events: window.__xygTickEvents, before, partial, live: live(), urls: window.__xygUrls.size,
+    }));
+  } catch (err) {
+    document.body.setAttribute("data-xy-offline-ticks-error", String((err && err.stack) || err));
+  }
+})();
+</script>
+"""
+
+
+@requires_inline_wasm
+def test_shared_tick_worker_outlives_partial_facet_teardown(tmp_path: Path) -> None:
+    chromium = find_chromium()
+    if chromium is None:
+        pytest.skip("Chromium unavailable")
+    document = _facet_chart(4).to_html()
+    mount = "xy.renderStandalone(host,p.spec,buf);"
+    assert mount in document
+    document = document.replace(
+        mount, "(window.__xygFacetViews ||= []).push(xy.renderStandalone(host,p.spec,buf));", 1
+    )
+    document = document.replace("</head>", _WORKER_LEDGER + "</head>", 1)
+    result = run_browser_probe(
+        chromium,
+        _with_observer(document, _FACET_LIFECYCLE_PROBE),
+        tmp_path / "offline_facet_lifecycle.html",
+        "data-xy-offline-ticks",
+        label="offline facet tick lifecycle probe",
+        hosted=True,
+    )
+    assert result["events"] == ["ticks_ready"] * 4
+    assert result["before"] == {"workers": 1, "live": 1}
+    assert result["partial"] == 1
+    assert result["live"] == 0
+    assert result["urls"] == 0
