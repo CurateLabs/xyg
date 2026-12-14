@@ -1,0 +1,372 @@
+"""Local MCP server tools, in process (spec/design/mcp-server.md, #1125).
+
+Skips cleanly without the optional ``mcp`` extra. The stdio round trip lives in
+``test_mcp_stdio.py`` and the sandboxed-iframe render in
+``test_mcp_view_browser.py``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+pytest.importorskip("mcp.server.apps")
+
+from mcp import Client  # noqa: E402
+from mcp.client import advertise  # noqa: E402
+from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID  # noqa: E402
+
+from xyg._cli import main as cli_main  # noqa: E402
+from xyg.mcp import ServerConfig, create_server  # noqa: E402
+from xyg.mcp._view import CHUNK_TOOL, VIEW_META_KEY, VIEW_URI  # noqa: E402
+
+APPS = advertise(EXTENSION_ID, {"mimeTypes": [APP_MIME_TYPE]})
+
+
+def _write_csv(path: Path, header: list[str], rows: list[list[Any]]) -> Path:
+    path.write_text(
+        ",".join(header) + "\n" + "".join(",".join(str(v) for v in row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.fixture
+def data_root(tmp_path: Path) -> Path:
+    root = tmp_path / "data"
+    root.mkdir()
+    rng = np.random.default_rng(3)
+    _write_csv(
+        root / "points.csv",
+        ["x", "y", "group", "when"],
+        [
+            [i, round(float(rng.normal()), 6), "ab"[i % 2], f"2024-01-{1 + i % 28:02d}"]
+            for i in range(400)
+        ],
+    )
+    _write_csv(root / "sales.csv", ["region", "total"], [["north", 3], ["south", 5], ["west", 2]])
+    _write_csv(
+        root / "big.csv", ["x", "y"], [[float(v), float(w)] for v, w in rng.normal(size=(6000, 2))]
+    )
+    return root
+
+
+def _config(root: Path, tmp_path: Path, **kwargs: Any) -> ServerConfig:
+    return ServerConfig.from_options(roots=[root], output_dir=tmp_path / "out", **kwargs)
+
+
+def _call(config: ServerConfig, tool: str, args: dict[str, Any], *, apps: bool = True) -> Any:
+    async def go() -> Any:
+        extensions = [APPS] if apps else []
+        async with Client(create_server(config), extensions=extensions) as client:
+            return await client.call_tool(tool, args)
+
+    return asyncio.run(go())
+
+
+def _text(result: Any) -> str:
+    return "\n".join(block.text for block in result.content if block.type == "text")
+
+
+def _view(result: Any) -> dict[str, Any]:
+    assert result.meta is not None
+    return result.meta[VIEW_META_KEY]
+
+
+def _decoded_len(record: dict[str, Any]) -> int:
+    return sum(len(base64.b64decode(chunk)) for chunk in record["chunks"])
+
+
+def test_tools_and_view_resource_follow_the_mcp_apps_contract(
+    data_root: Path, tmp_path: Path
+) -> None:
+    async def go() -> tuple[Any, Any, Any]:
+        async with Client(create_server(_config(data_root, tmp_path)), extensions=[APPS]) as client:
+            return (
+                await client.list_tools(),
+                await client.list_resources(),
+                await client.read_resource(VIEW_URI),
+            )
+
+    tools, resources, read = asyncio.run(go())
+    by_name = {tool.name: tool for tool in tools.tools}
+    assert set(by_name) == {"chart_file", "chart_spec", CHUNK_TOOL}
+    for name in ("chart_file", "chart_spec"):
+        assert by_name[name].meta == {"ui": {"resourceUri": VIEW_URI}}
+        assert by_name[name].annotations.read_only_hint is True
+    assert by_name[CHUNK_TOOL].meta["ui"]["visibility"] == ["app"]
+    kind = by_name["chart_file"].input_schema["properties"]["kind"]
+    assert set(kind["enum"]) == {"scatter", "line", "area", "bar", "histogram", "density"}
+    assert [str(r.uri) for r in resources.resources] == [VIEW_URI]
+    content = read.contents[0]
+    assert content.mime_type == APP_MIME_TYPE == "text/html;profile=mcp-app"
+    html = content.text
+    # The template is the offline standalone client: same CSP, no network.
+    assert "connect-src 'none'" in html and "'wasm-unsafe-eval'" in html
+    assert "ui/initialize" in html and "ui/notifications/tool-result" in html
+    assert "renderStandalone" in html
+    assert "<script src=" not in html and "https://" not in html.split("<script>")[0]
+
+
+def test_chart_file_returns_inline_view_preview_and_saved_html(
+    data_root: Path, tmp_path: Path
+) -> None:
+    result = _call(
+        _config(data_root, tmp_path),
+        "chart_file",
+        {
+            "path": "points.csv",
+            "kind": "scatter",
+            "x": "x",
+            "y": "y",
+            "color": "group",
+            "title": "Pts",
+        },
+    )
+    assert not result.is_error, _text(result)
+    assert "Charted 400 rows from points.csv" in _text(result)
+    images = [block for block in result.content if block.type == "image"]
+    assert len(images) == 1 and images[0].mime_type == "image/png"
+    assert base64.b64decode(images[0].data).startswith(b"\x89PNG\r\n\x1a\n")
+    record = _view(result)
+    assert record["version"] == 1 and record["spec"]["traces"]
+    assert (
+        _decoded_len(record) == record["byteLength"] == result.structured_content["payload_bytes"]
+    )
+    # §29: data travels as base64 typed buffers, never as JSON number arrays.
+    assert not any(isinstance(v, list) and len(v) > 16 for v in record["spec"].values())
+    saved = Path(result.structured_content["html_path"])
+    assert saved.parent == (tmp_path / "out").resolve() and saved.stat().st_size > 100_000
+    assert "renderStandalone" in saved.read_text(encoding="utf-8")
+    assert len(json.dumps(result.model_dump(by_alias=True, mode="json"))) < 120_000
+
+
+@pytest.mark.parametrize(
+    ("args", "kinds"),
+    [
+        ({"path": "points.csv", "kind": "line", "x": "x", "y": "y", "color": "group"}, ["line"]),
+        ({"path": "points.csv", "kind": "area", "x": "x", "y": "y", "color": "#336699"}, ["area"]),
+        ({"path": "points.csv", "kind": "histogram", "x": "y", "bins": 20}, ["histogram"]),
+        ({"path": "points.csv", "kind": "line", "x": "when", "y": "y"}, ["line"]),
+        ({"path": "sales.csv", "kind": "bar", "x": "region", "y": "total"}, ["bar"]),
+        ({"path": "big.csv", "kind": "density", "x": "x", "y": "y"}, ["density"]),
+    ],
+)
+def test_chart_file_kinds(
+    data_root: Path, tmp_path: Path, args: dict[str, Any], kinds: list[str]
+) -> None:
+    result = _call(_config(data_root, tmp_path), "chart_file", args)
+    assert not result.is_error, _text(result)
+    assert result.structured_content["kinds"] == kinds
+    assert Path(result.structured_content["html_path"]).is_file()
+    assert result.meta[VIEW_META_KEY]["chartId"] == result.structured_content["chart_id"]
+
+
+def test_large_payload_streams_through_the_app_only_chunk_tool(
+    data_root: Path, tmp_path: Path
+) -> None:
+    config = _config(data_root, tmp_path, inline_budget=8_000)
+
+    async def go() -> tuple[Any, list[Any], Any]:
+        async with Client(create_server(config), extensions=[APPS]) as client:
+            result = await client.call_tool(
+                "chart_file", {"path": "big.csv", "kind": "scatter", "x": "x", "y": "y"}
+            )
+            handle = result.meta[VIEW_META_KEY]
+            pieces = [
+                await client.call_tool(CHUNK_TOOL, {"chart_id": handle["chartId"], "index": i})
+                for i in range(handle["chunkCount"])
+            ]
+            bad = await client.call_tool(CHUNK_TOOL, {"chart_id": "0" * 32, "index": 0})
+            return result, pieces, bad
+
+    result, pieces, bad = asyncio.run(go())
+    handle = _view(result)
+    assert "chunks" not in handle and handle["chunkTool"] == CHUNK_TOOL
+    assert result.structured_content["inline_payload"] is False
+    assert result.structured_content["xyg"] == handle
+    assert len(json.dumps(result.model_dump(by_alias=True, mode="json"))) < 8_000
+    assert handle["chunkCount"] >= 1 and all(not p.is_error for p in pieces)
+    assert pieces[0].structured_content["spec"]["traces"]
+    total = sum(len(base64.b64decode(p.structured_content["data"])) for p in pieces)
+    assert total == handle["byteLength"] == 6000 * 2 * 4
+    assert bad.is_error and "expired" in _text(bad)
+
+
+def test_inline_budget_order_depends_on_mcp_apps_support(
+    data_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A fixed 15,000-character preview against a ~6,000-character view and a
+    # 20,000 budget: only the part each client type needs first can fit.
+    from xyg.mcp import _server
+
+    preview = _server.Preview(b"\x89PNG\r\n\x1a\n" + b"0" * 11_000, "image/png")
+    monkeypatch.setattr(
+        _server.ChartService, "_preview", lambda self, chart, budget: _server._fit(preview, budget)
+    )
+    config = _config(data_root, tmp_path, inline_budget=20_000)
+    args = {"path": "points.csv", "kind": "scatter", "x": "x", "y": "y"}
+    plain = _call(config, "chart_file", args, apps=False)
+    apps = _call(config, "chart_file", args, apps=True)
+    assert [b.type for b in plain.content] == ["text", "image"]
+    assert "chunks" not in _view(plain) and _view(plain)["chunkTool"] == CHUNK_TOOL
+    assert [b.type for b in apps.content] == ["text"]
+    assert "omitted to keep the result under the inline size budget" in _text(apps)
+    assert _decoded_len(_view(apps)) == 400 * 2 * 4
+
+
+def test_chart_spec_inline_columns_and_mixed_marks(data_root: Path, tmp_path: Path) -> None:
+    result = _call(
+        _config(data_root, tmp_path),
+        "chart_spec",
+        {
+            "data": {"columns": {"t": [1, 2, 3, 4], "a": [1.5, 2.0, None, 3.5], "b": [4, 3, 2, 1]}},
+            "marks": [
+                {"type": "line", "x": "t", "y": "a", "name": "A"},
+                {"type": "scatter", "x": "t", "y": "b", "color": "tomato", "name": "B"},
+            ],
+            "title": "Mixed",
+            "x_label": "time",
+            "height": 300,
+        },
+    )
+    assert not result.is_error, _text(result)
+    assert result.structured_content["kinds"] == ["line", "scatter"]
+    assert "Charted 4 rows from inline data" in _text(result)
+    from_file = _call(
+        _config(data_root, tmp_path),
+        "chart_spec",
+        {"data": {"path": "points.csv"}, "marks": [{"type": "scatter", "x": "x", "y": "y"}]},
+    )
+    assert not from_file.is_error, _text(from_file)
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (
+            {
+                "data": {"columns": {"a": list(range(20_001))}},
+                "marks": [{"type": "histogram", "x": "a"}],
+            },
+            "limited to 20000",
+        ),
+        (
+            {
+                "data": {"columns": {"a": [1, 2], "b": [1]}},
+                "marks": [{"type": "line", "x": "a", "y": "b"}],
+            },
+            "same length",
+        ),
+        (
+            {"data": {"columns": {"a": [1]}}, "marks": [{"type": "pie", "x": "a"}]},
+            "type must be one of",
+        ),
+        (
+            {
+                "data": {"columns": {"a": [1]}},
+                "marks": [{"type": "line", "x": "a", "y": "a", "z": 1}],
+            },
+            "unknown field",
+        ),
+        ({"data": {"columns": {"a": [1]}}, "marks": []}, "non-empty list"),
+        (
+            {
+                "data": {"columns": {"a": [1]}, "path": "x.csv"},
+                "marks": [{"type": "histogram", "x": "a"}],
+            },
+            "exactly",
+        ),
+        (
+            {"data": {"columns": {"a": [{"n": 1}]}}, "marks": [{"type": "histogram", "x": "a"}]},
+            "numbers, strings",
+        ),
+        (
+            {
+                "data": {"columns": {"a": [1, 2]}},
+                "marks": [{"type": "line", "x": "a", "y": "nope"}],
+            },
+            "unknown column",
+        ),
+        (
+            {
+                "data": {"columns": {"a": [1, 2]}},
+                "marks": [{"type": "line", "x": "a", "y": "a", "color": "url(x)"}],
+            },
+            "CSS color",
+        ),
+    ],
+)
+def test_chart_spec_rejects_bad_descriptions(
+    data_root: Path, tmp_path: Path, args: dict[str, Any], message: str
+) -> None:
+    result = _call(_config(data_root, tmp_path), "chart_spec", args)
+    assert result.is_error
+    assert message in _text(result)
+
+
+def test_path_policy(data_root: Path, tmp_path: Path) -> None:
+    outside = _write_csv(tmp_path / "outside.csv", ["x", "y"], [[1, 2]])
+    (data_root / "link.csv").symlink_to(outside)
+    (data_root / "notes.txt").write_text("x,y\n1,2\n")
+    config = _config(data_root, tmp_path)
+    cases = {
+        str(outside): "outside the allowed data roots",
+        "../outside.csv": "outside the allowed data roots",
+        "link.csv": "outside the allowed data roots",
+        "missing.csv": "file not found",
+        "notes.txt": "unsupported file type",
+        ".": "is not a regular file",
+        "": "non-empty string",
+    }
+    for path, message in cases.items():
+        result = _call(config, "chart_file", {"path": path, "kind": "line", "x": "x", "y": "y"})
+        assert result.is_error, path
+        assert message in _text(result), (path, _text(result))
+    tiny = _config(data_root, tmp_path, max_file_mb=0.001)
+    result = _call(tiny, "chart_file", {"path": "big.csv", "kind": "scatter", "x": "x", "y": "y"})
+    assert result.is_error and "--max-file-mb" in _text(result)
+
+
+def test_column_errors_are_actionable(data_root: Path, tmp_path: Path) -> None:
+    config = _config(data_root, tmp_path)
+    missing = _call(
+        config, "chart_file", {"path": "points.csv", "kind": "line", "x": "x", "y": "nope"}
+    )
+    assert missing.is_error and "available: x, y, group, when" in _text(missing)
+    text_y = _call(
+        config, "chart_file", {"path": "points.csv", "kind": "scatter", "x": "x", "y": "group"}
+    )
+    assert text_y.is_error and "not numeric" in _text(text_y)
+    no_y = _call(config, "chart_file", {"path": "points.csv", "kind": "scatter", "x": "x"})
+    assert no_y.is_error and "needs a y column" in _text(no_y)
+
+
+def test_parquet_input(data_root: Path, tmp_path: Path) -> None:
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    pq.write_table(
+        pa.table({"x": np.arange(50.0), "y": np.arange(50.0) ** 2}), data_root / "sq.parquet"
+    )
+    result = _call(
+        _config(data_root, tmp_path),
+        "chart_file",
+        {"path": "sq.parquet", "kind": "line", "x": "x", "y": "y"},
+    )
+    assert not result.is_error, _text(result)
+    assert result.structured_content["rows"] == 50
+
+
+def test_cli_reports_bad_options_on_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli_main(["mcp", "--root", str(tmp_path / "absent")]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "does not exist" in captured.err
+    assert cli_main(["mcp", "--root", str(tmp_path), "--inline-budget", "10"]) == 2
