@@ -25,13 +25,21 @@ from .. import export
 VIEW_URI = "ui://xyg/chart"
 VIEW_META_KEY = "xyg/view"
 CHUNK_TOOL = "xyg_view_chunk"
-PAYLOAD_VERSION = 1
-# A multiple of 4, so each slice of one unpadded-interior base64 string decodes
-# on its own to an exact byte count (the `xyDecodeB64` contract in export.py).
-CHUNK_CHARS = 96_000
+PAYLOAD_VERSION = 2
+# Room left in a chunk-tool result for its JSON framing and text line.
+CHUNK_OVERHEAD = 1_024
 # MCP Apps protocol version the view announces in ui/initialize
 # (ext-apps LATEST_PROTOCOL_VERSION at the time of writing).
 APPS_PROTOCOL_VERSION = "2026-01-26"
+
+
+def chunk_chars_for(budget: int) -> int:
+    """Largest chunk that keeps one chunk-tool result within ``budget``.
+
+    A multiple of 4, so each slice of one unpadded-interior base64 string
+    decodes on its own to an exact byte count (``xyDecodeB64`` in export.py).
+    """
+    return max(1_024, (budget - CHUNK_OVERHEAD) // 4 * 4)
 
 
 @dataclass(frozen=True)
@@ -41,13 +49,31 @@ class ViewPayload:
     spec_json: str
     data_b64: str
     byte_length: int
+    chunk_chars: int
+
+    def _slices(self, text: str) -> int:
+        return -(-len(text) // self.chunk_chars)
+
+    @property
+    def spec_chunk_count(self) -> int:
+        return max(1, self._slices(self.spec_json))
+
+    @property
+    def data_chunk_count(self) -> int:
+        return self._slices(self.data_b64)
 
     @property
     def chunk_count(self) -> int:
-        return max(1, -(-len(self.data_b64) // CHUNK_CHARS))
+        """Pieces served by the chunk tool: spec JSON slices, then data slices."""
+        return self.spec_chunk_count + self.data_chunk_count
 
-    def chunk(self, index: int) -> str:
-        return self.data_b64[index * CHUNK_CHARS : (index + 1) * CHUNK_CHARS]
+    def piece(self, index: int) -> tuple[str, str]:
+        """``("spec" | "data", text)`` for chunk ``index``."""
+        n = self.chunk_chars
+        if index < self.spec_chunk_count:
+            return "spec", self.spec_json[index * n : (index + 1) * n]
+        i = index - self.spec_chunk_count
+        return "data", self.data_b64[i * n : (i + 1) * n]
 
     @property
     def inline_chars(self) -> int:
@@ -55,12 +81,13 @@ class ViewPayload:
         return len(self.spec_json) + len(self.data_b64) + 200
 
     def inline_record(self) -> dict[str, Any]:
+        n = self.chunk_chars
         return {
             "version": PAYLOAD_VERSION,
             "chartId": self.chart_id,
             "spec": self.spec,
             "byteLength": self.byte_length,
-            "chunks": [self.chunk(i) for i in range(self.chunk_count)] if self.data_b64 else [],
+            "chunks": [self.data_b64[i * n : (i + 1) * n] for i in range(self.data_chunk_count)],
         }
 
     def handle_record(self) -> dict[str, Any]:
@@ -69,12 +96,12 @@ class ViewPayload:
             "version": PAYLOAD_VERSION,
             "chartId": self.chart_id,
             "byteLength": self.byte_length,
-            "chunkCount": self.chunk_count if self.data_b64 else 0,
+            "chunkCount": self.chunk_count,
             "chunkTool": CHUNK_TOOL,
         }
 
 
-def encode_view(chart: Any) -> ViewPayload:
+def encode_view(chart: Any, *, chunk_chars: int) -> ViewPayload:
     """Compile a composed chart to its standalone spec + typed-buffer blob."""
     spec, blob = chart.figure().build_payload()
     spec_json = json.dumps(spec, separators=(",", ":"), allow_nan=False)
@@ -84,6 +111,7 @@ def encode_view(chart: Any) -> ViewPayload:
         spec_json=spec_json,
         data_b64=base64.b64encode(bytes(blob)).decode("ascii"),
         byte_length=len(blob),
+        chunk_chars=chunk_chars,
     )
 
 
@@ -96,16 +124,24 @@ class ViewStore:
         self._max_bytes = max_bytes
         self._lock = threading.Lock()
 
+    @staticmethod
+    def _size(payload: ViewPayload) -> int:
+        return len(payload.data_b64) + len(payload.spec_json)
+
+    def fits(self, payload: ViewPayload) -> bool:
+        return self._size(payload) <= self._max_bytes
+
     def put(self, payload: ViewPayload) -> None:
+        """Retain ``payload``, evicting the oldest; refuses one over the byte cap."""
+        if not self.fits(payload):
+            raise ValueError("view payload exceeds the retention cap")
         with self._lock:
             self._items[payload.chart_id] = payload
             self._items.move_to_end(payload.chart_id)
-            total = sum(len(p.data_b64) for p in self._items.values())
-            while len(self._items) > 1 and (
-                len(self._items) > self._max_charts or total > self._max_bytes
-            ):
+            total = sum(self._size(p) for p in self._items.values())
+            while len(self._items) > self._max_charts or total > self._max_bytes:
                 _, dropped = self._items.popitem(last=False)
-                total -= len(dropped.data_b64)
+                total -= self._size(dropped)
 
     def get(self, chart_id: str) -> ViewPayload | None:
         with self._lock:
@@ -160,18 +196,21 @@ _BRIDGE_JS = r"""
     return null;
   }
   async function fetchChunks(record) {
+    // tools/call is a host request: never before the ui/initialize handshake.
+    await ready;
     var chunks = [];
-    var spec = null;
-    for (var index = 0; index < Math.max(record.chunkCount, 1); index++) {
-      say("Loading chart data " + (index + 1) + "/" + Math.max(record.chunkCount, 1) + "…");
+    var specText = "";
+    for (var index = 0; index < record.chunkCount; index++) {
+      say("Loading chart data " + (index + 1) + "/" + record.chunkCount + "…");
       var result = await request("tools/call", { name: record.chunkTool, arguments: { chart_id: record.chartId, index: index } });
       if (result && result.isError) throw new Error(textOf(result) || "chunk request failed");
       var piece = result && result.structuredContent;
       if (!piece || piece.chartId !== record.chartId || piece.index !== index) throw new Error("unexpected chunk response");
-      if (index === 0) spec = piece.spec;
-      if (record.chunkCount) chunks.push(piece.data);
+      if (piece.part === "spec") specText += piece.text;
+      else if (piece.part === "data") chunks.push(piece.text);
+      else throw new Error("unexpected chunk part");
     }
-    return { spec: spec, chunks: chunks };
+    return { spec: JSON.parse(specText), chunks: chunks };
   }
   function textOf(result) {
     var content = (result && result.content) || [];
@@ -245,7 +284,7 @@ _BRIDGE_JS = r"""
   }
   window.addEventListener("openai:set_globals", fromOpenAiGlobals);
   say("Waiting for the chart…");
-  request("ui/initialize", {
+  var ready = request("ui/initialize", {
     protocolVersion: __XYG_PROTOCOL__,
     appInfo: { name: "xyg", version: __XYG_APP_VERSION__ },
     appCapabilities: {},
@@ -253,7 +292,8 @@ _BRIDGE_JS = r"""
     notify("ui/notifications/initialized");
     initialized = true;
     reportSize();
-  }, function (error) {
+  });
+  ready.catch(function (error) {
     say("Host refused the view: " + ((error && error.message) || error));
   });
   fromOpenAiGlobals();

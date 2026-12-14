@@ -1,8 +1,10 @@
 """Local stdio MCP server: interactive XYG charts in desktop chat apps (#1125).
 
-``xyg mcp`` (or ``uvx --from "xyg[mcp]" xyg mcp``) serves chart tools to
-Claude Desktop, ChatGPT Desktop, and other MCP Apps hosts. Data files are read
-and compiled on the user's machine; nothing is hosted. Needs the optional
+``xyg mcp --root DIR`` (or ``uvx --from "xyg[mcp]" xyg mcp --root DIR``)
+serves chart tools to Claude Desktop, ChatGPT Desktop, and other MCP Apps
+hosts. Files in the allowed folders are read and compiled on the user's
+machine and XYG hosts nothing; tool results go to the chat app, which may send
+them to its model provider. Needs the optional
 ``mcp`` extra (``pip install "xyg[mcp]"``). Design and protocol contract:
 spec/design/mcp-server.md.
 """

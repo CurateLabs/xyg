@@ -99,8 +99,10 @@ def test_tools_and_view_resource_follow_the_mcp_apps_contract(
     assert set(by_name) == {"chart_file", "chart_spec", CHUNK_TOOL}
     for name in ("chart_file", "chart_spec"):
         assert by_name[name].meta == {"ui": {"resourceUri": VIEW_URI}}
-        assert by_name[name].annotations.read_only_hint is True
-    assert by_name[CHUNK_TOOL].meta["ui"]["visibility"] == ["app"]
+        # They write the saved HTML chart, so they are not read-only.
+        assert by_name[name].annotations.read_only_hint is False
+        assert by_name[name].annotations.open_world_hint is False
+    assert by_name[CHUNK_TOOL].meta == {"ui": {"visibility": ["app"]}}
     kind = by_name["chart_file"].input_schema["properties"]["kind"]
     assert set(kind["enum"]) == {"scatter", "line", "area", "bar", "histogram", "density"}
     assert [str(r.uri) for r in resources.resources] == [VIEW_URI]
@@ -135,7 +137,7 @@ def test_chart_file_returns_inline_view_preview_and_saved_html(
     assert len(images) == 1 and images[0].mime_type == "image/png"
     assert base64.b64decode(images[0].data).startswith(b"\x89PNG\r\n\x1a\n")
     record = _view(result)
-    assert record["version"] == 1 and record["spec"]["traces"]
+    assert record["version"] == 2 and record["spec"]["traces"]
     assert (
         _decoded_len(record) == record["byteLength"] == result.structured_content["payload_bytes"]
     )
@@ -192,9 +194,19 @@ def test_large_payload_streams_through_the_app_only_chunk_tool(
     assert result.structured_content["inline_payload"] is False
     assert result.structured_content["xyg"] == handle
     assert len(json.dumps(result.model_dump(by_alias=True, mode="json"))) < 8_000
-    assert handle["chunkCount"] >= 1 and all(not p.is_error for p in pieces)
-    assert pieces[0].structured_content["spec"]["traces"]
-    total = sum(len(base64.b64decode(p.structured_content["data"])) for p in pieces)
+    assert handle["chunkCount"] >= 2 and all(not p.is_error for p in pieces)
+    # Every chunk result, spec slices included, stays within the inline budget.
+    assert all(len(json.dumps(p.model_dump(by_alias=True, mode="json"))) < 8_000 for p in pieces)
+    parts = [p.structured_content["part"] for p in pieces]
+    assert parts[0] == "spec" and parts[-1] == "data" and parts == sorted(parts, reverse=True)
+    spec = json.loads(
+        "".join(
+            p.structured_content["text"] for p in pieces if p.structured_content["part"] == "spec"
+        )
+    )
+    assert spec["traces"]
+    data = [p.structured_content["text"] for p in pieces if p.structured_content["part"] == "data"]
+    total = sum(len(base64.b64decode(chunk)) for chunk in data)
     assert total == handle["byteLength"] == 6000 * 2 * 4
     assert bad.is_error and "expired" in _text(bad)
 
@@ -315,14 +327,18 @@ def test_path_policy(data_root: Path, tmp_path: Path) -> None:
     outside = _write_csv(tmp_path / "outside.csv", ["x", "y"], [[1, 2]])
     (data_root / "link.csv").symlink_to(outside)
     (data_root / "notes.txt").write_text("x,y\n1,2\n")
+    (data_root / "folder.csv").mkdir()
     config = _config(data_root, tmp_path)
     cases = {
         str(outside): "outside the allowed data roots",
         "../outside.csv": "outside the allowed data roots",
         "link.csv": "outside the allowed data roots",
+        # Containment is decided before existence: no probing outside roots.
+        str(tmp_path / "absent.csv"): "outside the allowed data roots",
         "missing.csv": "file not found",
         "notes.txt": "unsupported file type",
-        ".": "is not a regular file",
+        ".": "unsupported file type",
+        "folder.csv": "is not a regular file",
         "": "non-empty string",
     }
     for path, message in cases.items():
@@ -332,6 +348,96 @@ def test_path_policy(data_root: Path, tmp_path: Path) -> None:
     tiny = _config(data_root, tmp_path, max_file_mb=0.001)
     result = _call(tiny, "chart_file", {"path": "big.csv", "kind": "scatter", "x": "x", "y": "y"})
     assert result.is_error and "--max-file-mb" in _text(result)
+
+
+def test_hidden_names_need_allow_hidden(data_root: Path, tmp_path: Path) -> None:
+    (data_root / ".private").mkdir()
+    _write_csv(data_root / ".private" / "a.csv", ["x", "y"], [[1, 2], [2, 3]])
+    _write_csv(data_root / ".env.csv", ["x", "y"], [[1, 2], [2, 3]])
+    args = {"kind": "line", "x": "x", "y": "y"}
+    config = _config(data_root, tmp_path)
+    for path in (".private/a.csv", ".env.csv", str(data_root / ".private" / "a.csv")):
+        result = _call(config, "chart_file", {"path": path, **args})
+        assert result.is_error and "--allow-hidden" in _text(result), path
+    allowed = _config(data_root, tmp_path, allow_hidden=True)
+    assert not _call(allowed, "chart_file", {"path": ".private/a.csv", **args}).is_error
+    # A root may itself live under a hidden folder; only names below it count.
+    hidden_root = tmp_path / ".data"
+    hidden_root.mkdir()
+    _write_csv(hidden_root / "a.csv", ["x", "y"], [[1, 2], [2, 3]])
+    assert not _call(
+        _config(hidden_root, tmp_path), "chart_file", {"path": "a.csv", **args}
+    ).is_error
+
+
+def test_roots_are_explicit_and_never_a_filesystem_root(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="--root is required"):
+        ServerConfig.from_options(roots=None)
+    with pytest.raises(ValueError, match="filesystem root"):
+        ServerConfig.from_options(roots=["/"])
+
+
+def test_file_swapped_after_the_check_is_refused(data_root: Path, tmp_path: Path) -> None:
+    from xyg.mcp import _data
+
+    config = _config(data_root, tmp_path)
+    checked = _data.resolve_data_path("sales.csv", config)
+    outside = _write_csv(tmp_path / "secret.csv", ["region", "total"], [["x", 1]])
+    target = data_root / "sales.csv"
+    target.unlink()
+    target.symlink_to(outside)
+    with pytest.raises(_data.DataError, match=r"cannot open|changed"):
+        _data.load_columns(checked, ["region"], [], config)
+    target.unlink()
+    _write_csv(target, ["region", "total"], [["north", 3], ["south", 5]])
+    with pytest.raises(_data.DataError, match="changed"):
+        _data.load_columns(checked, ["region"], [], config)
+
+
+def test_long_text_cells_and_mixed_columns_stay_compact(data_root: Path, tmp_path: Path) -> None:
+    from xyg.mcp import _data
+
+    rows = [[f"c{i % 3}", i, i * 2] for i in range(200)]
+    rows[5][0] = "x" * 100_000
+    rows[7][2] = "n/a"
+    _write_csv(data_root / "wide.csv", ["label", "v", "w"], rows)
+    config = _config(data_root, tmp_path)
+    table, count = _data.load_columns(
+        _data.resolve_data_path("wide.csv", config), ["label", "v", "w"], [], config
+    )
+    assert count == 200
+    assert table["label"].dtype == object and table["label"].nbytes == 200 * 8
+    assert table["w"].dtype == np.float64 and np.isnan(table["w"][7])
+    # A numeric prefix followed by text becomes a text column without loss of rows.
+    mixed = _data.column_array([1, 2.5, "north", None])
+    assert mixed.dtype == object and list(mixed) == ["1", "2.5", "north", ""]
+    with pytest.raises(_data.DataError, match="true/false"):
+        _data.column_array([1, True])
+    with pytest.raises(_data.DataError, match="too large"):
+        _data.column_array([10**400])
+
+
+def test_saved_html_is_pruned_to_keep_html(data_root: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "mine.html").write_text("user file")
+    config = _config(data_root, tmp_path, keep_html=2)
+
+    async def go() -> list[Any]:
+        async with Client(create_server(config), extensions=[APPS]) as client:
+            return [
+                await client.call_tool(
+                    "chart_file", {"path": "sales.csv", "kind": "bar", "x": "region", "y": "total"}
+                )
+                for _ in range(4)
+            ]
+
+    results = asyncio.run(go())
+    assert all(not r.is_error for r in results)
+    saved = sorted(p.name for p in out.glob("xyg-*.html"))
+    assert len(saved) == 2
+    assert Path(results[-1].structured_content["html_path"]).name in saved
+    assert (out / "mine.html").read_text() == "user file"
 
 
 def test_column_errors_are_actionable(data_root: Path, tmp_path: Path) -> None:
@@ -361,6 +467,25 @@ def test_parquet_input(data_root: Path, tmp_path: Path) -> None:
     )
     assert not result.is_error, _text(result)
     assert result.structured_content["rows"] == 50
+
+
+def test_arrow_ipc_inputs_read_only_the_referenced_columns(data_root: Path, tmp_path: Path) -> None:
+    pa = pytest.importorskip("pyarrow")
+    feather = pytest.importorskip("pyarrow.feather")
+    table = pa.table({"x": np.arange(20.0), "y": np.arange(20.0) * 3, "other": ["a"] * 20})
+    feather.write_feather(table, data_root / "t.feather")
+    with (
+        pa.OSFile(str(data_root / "s.arrow"), "wb") as sink,
+        pa.ipc.new_stream(sink, table.schema) as writer,
+    ):
+        writer.write_table(table)
+    config = _config(data_root, tmp_path)
+    for name in ("t.feather", "s.arrow"):
+        result = _call(config, "chart_file", {"path": name, "kind": "scatter", "x": "x", "y": "y"})
+        assert not result.is_error, (name, _text(result))
+        assert result.structured_content["rows"] == 20
+    missing = _call(config, "chart_file", {"path": "t.feather", "kind": "line", "x": "x", "y": "z"})
+    assert missing.is_error and "available: x, y, other" in _text(missing)
 
 
 def test_cli_reports_bad_options_on_stderr(

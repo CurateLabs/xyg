@@ -19,8 +19,11 @@ and return:
    text and images;
 3. the path of a saved standalone `to_html()` file holding the full chart.
 
-XYG hosts nothing. Data never leaves the machine except as the tool result the
-user's chat app receives. Out of scope for this increment: the streamable HTTP
+XYG hosts nothing, and files are read and compiled on the user's machine. The
+tool result is not private to the machine: its summary text (file name, row
+count, column names, saved path), chart payload, and preview image go to the
+chat app, which may send them to its model provider. The folder policy in §5
+limits which files a prompt can reach. Out of scope for this increment: the streamable HTTP
 transport, a `.mcpb` bundle, widget state, app-registered tools, and the spike
 screenshots (the human runs §9).
 
@@ -54,7 +57,7 @@ Sources, read 2026-12-14:
 | UI resource | `ui://xyg/chart`, `mimeType: "text/html;profile=mcp-app"`, `text` = one HTML5 document; listed in `resources/list` | ext-apps spec "Resource" |
 | Resource `_meta.ui` | `{"prefersBorder": true}`; no `csp` (the view makes no network request), no `domain` (unavailable to local stdio servers in Claude) | ext-apps `McpUiResourceMeta`; Claude troubleshooting "ui.domain" |
 | Tool linkage | `_meta.ui.resourceUri = "ui://xyg/chart"` on `chart_file` and `chart_spec`; no deprecated flat `_meta["ui/resourceUri"]` key and no `openai/outputTemplate` alias (both on one tool broke ChatGPT hydration; OpenAI recommends the standard key) | ext-apps `McpUiToolMeta`; OpenAI "MCP Apps in ChatGPT" |
-| App-only tool | `xyg_view_chunk` with `_meta.ui.visibility = ["app"]` | ext-apps `McpUiToolMeta.visibility` |
+| App-only tool | `xyg_view_chunk` with `_meta.ui = {"visibility": ["app"]}` and no `resourceUri` (it renders nothing) | ext-apps `McpUiToolMeta.visibility` |
 | View handshake | View sends `ui/initialize` `{protocolVersion: "2026-01-26", appInfo: {name: "xyg", version}, appCapabilities: {}}`, then `ui/notifications/initialized`; sends nothing else before the response | ext-apps spec "Lifecycle"; `app.ts` |
 | Data delivery | host → view `ui/notifications/tool-result` whose `params` is the `CallToolResult`; the view reads `params._meta["xyg/view"]`, else `params.structuredContent.xyg` | ext-apps spec ("`_meta` … not intended for model context") |
 | Chunk fetch | view → host `tools/call` `{name: "xyg_view_chunk", arguments: {chart_id, index}}` | ext-apps spec "View → Host requests" |
@@ -117,15 +120,17 @@ Not verified (no desktop app runs on this VM):
 
 The template is the standalone document without data: the same offline CSP
 (`_STANDALONE_CSP`), the standalone client (~0.87 MB), the inline Rust/WASM
-worker (~2.54 MB), `xyDecodeB64`, and the bridge. It is 3,414,641 characters,
+worker (~2.54 MB), `xyDecodeB64`, and the bridge. It is 3,414,833 characters,
 read once per host session (ext-apps lets hosts prefetch and cache UI
 resources).
 
 Each chart result carries the §29 payload from `Figure.build_payload()`: spec
 metadata JSON (offsets, ranges, styles) plus one base64 string of the typed
-buffers. Chart data never travels as JSON numbers. Inline chunks are 96,000
-characters (a multiple of 4), so each decodes independently into the shared
-buffer exactly as `to_html()` chunks do.
+buffers. Chart data never travels as JSON numbers. Slices are
+`inline_budget − 1,024` characters rounded down to a multiple of 4 (118,976 by
+default), so each base64 slice decodes independently into the shared buffer
+exactly as `to_html()` chunks do, and every chunk-tool result also fits the
+budget.
 
 **Inline budget.** Claude writes a tool result larger than ~150,000 characters
 to its code sandbox instead of passing it inline, and the app never hydrates
@@ -137,8 +142,12 @@ the whole result. Allocation:
 - otherwise: preview image first, then the view payload if it fits.
 
 A view payload over budget stays in an in-process LRU (16 charts, 512 MB of
-base64) and the result carries only a handle `{version, chartId, byteLength,
-chunkCount, chunkTool}`; the view fetches the slices through `xyg_view_chunk`.
+spec JSON plus base64; a single payload over 512 MB is refused with a "use
+kind=density" error) and the result carries only a handle `{version, chartId,
+byteLength, chunkCount, chunkTool}`. The view fetches pieces through
+`xyg_view_chunk`: first the spec JSON in slices, then the base64 data, each
+within the budget. It sends `tools/call` only after its `ui/initialize`
+handshake has completed, including when ChatGPT globals hydrate earlier.
 A preview image over budget is replaced by a native JPEG (quality 75) when that
 fits, else omitted, and the text says so. The saved HTML always holds the full
 chart.
@@ -148,9 +157,9 @@ Measured with `mcp` 2.3.0, release core, default themes, seed 7, Linux x86_64
 
 | Data | Result chars | Payload bytes | View delivery | Preview | Saved HTML |
 | --- | --- | --- | --- | --- | --- |
-| 500-point line | 42,135 | 4,000 | inline | PNG | 3,414,911 B |
-| 10,000-point scatter | 108,821 | 80,000 | inline | omitted (budget) | 3,516,313 B |
-| 1,000,000-point density | 92,023 | 264,320 | 4 chunks | PNG | 3,762,740 B |
+| 500-point line | 42,143 | 4,000 | inline | PNG | 3,414,911 B |
+| 10,000-point scatter | 108,825 | 80,000 | inline | omitted (budget) | 3,516,313 B |
+| 1,000,000-point density | 92,031 | 264,320 | 4 pieces (1 spec, 3 data) | PNG | 3,762,740 B |
 
 ## 4. View behavior
 
@@ -177,25 +186,49 @@ for the same `chartId` is ignored; a new one replaces the chart.
 - Console script: `xyg = "xyg._cli:main"` (the first `[project.scripts]` entry;
   recorded as `installedCli` in the release inventory). `xyg.mcp` is not
   exported from `xyg`; its contract is this protocol, not a Python API.
-- Options (no environment variables): `--root DIR` (repeatable; default the
-  home directory), `--output-dir DIR` (default `~/.cache/xyg/mcp`),
-  `--max-file-mb` (default 256), `--inline-budget` (default 120,000;
+- Options (no environment variables): `--root DIR` is **required**
+  (repeatable); there is no implicit home-directory or filesystem-root default,
+  and a filesystem root (`/`, a drive) is refused. `--allow-hidden` (off),
+  `--output-dir DIR` (default `~/.cache/xyg/mcp`), `--keep-html N` (default
+  50), `--max-file-mb` (default 256), `--inline-budget` (default 120,000;
   4,096–64 MiB). stdout is the MCP stream; diagnostics go to stderr.
-- Path policy (`_data.resolve_data_path`): relative paths resolve against the
-  first root; the path is fully resolved (symlinks followed) and must be a
-  regular file inside a root, with suffix `.csv`, `.tsv`, `.parquet`, `.pq`,
-  `.arrow`, `.feather`, or `.ipc`, and at most `--max-file-mb`. Errors name
-  the rule and never echo file contents.
-- Reading: only referenced columns are kept. CSV/TSV use the standard library
-  (UTF-8, header row); a column is float64 when every present cell parses
-  (`""`, `NA`, `NaN`, `null`, `None`, `-` are missing; infinities become NaN),
-  else ISO datetimes, else strings. Parquet/Arrow need `pyarrow` (optional) and
-  are capped at 50,000,000 rows. `chart_spec` inline columns are capped at
-  20,000 values in total; model-written JSON numbers are the protocol's only
-  route for such data, so larger data goes by path.
-- Tools are annotated `readOnlyHint: true`, `destructiveHint: false`,
-  `openWorldHint: false`; the only write is the saved HTML in `--output-dir`
-  (about 3.4 MB or more per call; the server never deletes these files).
+- Path policy (`_data.resolve_data_path`, `open_data_file`): relative paths
+  resolve against the first root. The path is resolved without requiring it to
+  exist (existing symlinks followed), and containment in a root is decided
+  first, so the server reveals nothing about paths outside the roots. A name
+  below the root that starts with `.` (a hidden file or folder, such as
+  `.ssh` or `.env.csv`) is refused unless `--allow-hidden`; a root may itself
+  sit under a hidden folder. Then the suffix must be `.csv`, `.tsv`,
+  `.parquet`, `.pq`, `.arrow`, `.feather`, or `.ipc`, the final component must
+  be a regular file (`lstat`), and the size at most `--max-file-mb`. The file
+  is opened once with `O_NOFOLLOW` and its `st_dev`/`st_ino`/size compared with
+  the checked values; a swap between check and open is refused. (A rename of
+  an intermediate directory between resolution and open is not detected.)
+  Errors name the rule and never echo file contents; a missing-column error
+  lists at most 30 header names.
+- Reading: only referenced columns are kept, streamed row by row. CSV/TSV use
+  the standard library (UTF-8, header row). Each column is held as packed
+  float64 (8 bytes per row) while every cell parses (`""`, `NA`, `NaN`,
+  `null`, `None`, `-` are missing; infinities become NaN); at the first
+  non-numeric cell it becomes Python strings (earlier numbers keep their value,
+  formatted `%.15g`), and finally ISO datetimes or an object array of strings.
+  Memory is therefore about 8 bytes per row per numeric column and roughly the
+  cell text plus ~50 bytes per row per text column, bounded by
+  `--max-file-mb` and 50,000,000 rows. Text columns never use fixed-width
+  NumPy strings, which would size every cell to the longest. Parquet needs
+  `pyarrow` (optional) and reads only the referenced columns after checking
+  the row count; Arrow IPC files read the schema first, then only referenced
+  columns (file format via the Feather reader, stream format batch by batch).
+  `chart_spec` inline columns are capped at 20,000 values in total and reject
+  booleans and numbers beyond float range; model-written JSON numbers are the
+  protocol's only route for such data, so larger data goes by path. Memory
+  exhaustion while building returns a clean error.
+- Tool annotations: the chart tools write the saved HTML file, so they are
+  `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`,
+  `openWorldHint: false`; the chunk tool is read-only. Saved files are named
+  `xyg-<stem>-<kinds>-<id8>.html` (about 3.4 MB or more each); after each save
+  the server deletes the oldest files of exactly that name pattern beyond
+  `--keep-html`, never other files in the folder.
 
 ## 6. Tools
 
@@ -220,13 +253,14 @@ to its chart constructor (`scatter_chart`, `line_chart`, …); mixed kinds use
 public composition API.
 
 `xyg_view_chunk` (app-only): `chart_id` (≤ 64 chars), `index` (≥ 0). Returns
-`structuredContent {chartId, index, count, data}` plus `spec` on index 0; an
-unknown or evicted id is an error ("run the chart tool again").
+`structuredContent {chartId, index, count, part: "spec" | "data", text}`;
+spec slices come first. An unknown or evicted id is an error ("run the chart
+tool again").
 
 Chart tool results: `content` = text summary (rows, columns, saved path, notes)
 and optionally one image; `structuredContent` = `{chart_id, rows, kinds,
 html_path, payload_bytes, inline_payload, xyg: <handle>}`; `_meta["xyg/view"]`
-= the inline payload `{version: 1, chartId, spec, byteLength, chunks}` or the
+= the inline payload `{version: 2, chartId, spec, byteLength, chunks}` or the
 handle. Errors are `isError: true` results with one actionable sentence.
 
 ## 7. Invariants

@@ -26,6 +26,8 @@ MAX_TABLE_ROWS = 50_000_000
 # Charts whose view payload stays retrievable for chunked delivery.
 VIEW_CACHE_CHARTS = 16
 VIEW_CACHE_BYTES = 512 * 2**20
+# Saved HTML charts kept in the output directory before the oldest are pruned.
+DEFAULT_KEEP_HTML = 50
 
 
 def _default_output_dir() -> Path:
@@ -42,20 +44,30 @@ class ServerConfig:
     inline_budget: int = DEFAULT_INLINE_BUDGET
     max_inline_values: int = MAX_INLINE_VALUES
     max_table_rows: int = MAX_TABLE_ROWS
+    allow_hidden: bool = False
+    keep_html: int = DEFAULT_KEEP_HTML
 
     @classmethod
     def from_options(
         cls,
         *,
-        roots: Optional[Sequence[str | Path]] = None,
+        roots: Optional[Sequence[str | Path]],
         output_dir: Optional[str | Path] = None,
         max_file_mb: Optional[float] = None,
         inline_budget: Optional[int] = None,
+        allow_hidden: bool = False,
+        keep_html: Optional[int] = None,
     ) -> "ServerConfig":
-        """Build a config from CLI-style options, resolving and checking paths."""
-        raw_roots = list(roots) if roots else [Path.home()]
+        """Build a config from CLI-style options, resolving and checking paths.
+
+        At least one data root is required: the server never defaults to the
+        home directory or the filesystem root, so a prompt cannot reach files
+        the user did not choose to share (spec/design/mcp-server.md §5).
+        """
+        if not roots:
+            raise ValueError("--root is required: name the data folder(s) the chart tools may read")
         resolved: list[Path] = []
-        for raw in raw_roots:
+        for raw in roots:
             root = Path(raw).expanduser()
             try:
                 root = root.resolve(strict=True)
@@ -63,6 +75,10 @@ class ServerConfig:
                 raise ValueError(f"data root {str(raw)!r} does not exist") from exc
             if not root.is_dir():
                 raise ValueError(f"data root {str(raw)!r} is not a directory")
+            if root == Path(root.anchor):
+                raise ValueError(
+                    f"data root {str(raw)!r} is a filesystem root; name a data folder instead"
+                )
             if root not in resolved:
                 resolved.append(root)
         out = Path(output_dir).expanduser() if output_dir is not None else _default_output_dir()
@@ -74,9 +90,14 @@ class ServerConfig:
             raise ValueError(
                 f"--inline-budget must be between {MIN_INLINE_BUDGET} and {MAX_INLINE_BUDGET}"
             )
+        keep = DEFAULT_KEEP_HTML if keep_html is None else int(keep_html)
+        if keep < 1:
+            raise ValueError("--keep-html must be at least 1")
         return cls(
             roots=tuple(resolved),
             output_dir=out.resolve(),
             max_file_bytes=int(size_mb * 2**20),
             inline_budget=budget,
+            allow_hidden=bool(allow_hidden),
+            keep_html=keep,
         )

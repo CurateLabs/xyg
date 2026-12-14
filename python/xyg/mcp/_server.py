@@ -1,35 +1,36 @@
 """MCP server wiring: tools, the ``ui://xyg/chart`` resource, stdio transport.
 
-Imports the optional ``mcp`` SDK at module load; ``xyg.mcp`` imports this
-module only when a server is created. spec/design/mcp-server.md.
+Imports the optional ``mcp`` SDK at module load (only ``mcp`` and its
+``mcp_types`` package, the extra's declared distribution); ``xyg.mcp`` imports
+this module only when a server is created. spec/design/mcp-server.md.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional
+from typing import Any, Literal, Optional
 
-import anyio
-from anyio import to_thread
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
 from mcp_types import CallToolResult, ContentBlock, ImageContent, TextContent, ToolAnnotations
-from pydantic import Field
 
 from .. import export
 from ._charts import MARK_KINDS, ChartSpec, build_chart, parse_chart
 from ._config import VIEW_CACHE_BYTES, VIEW_CACHE_CHARTS, ServerConfig
-from ._data import DataError, Table, inline_table, load_columns, resolve_data_path
+from ._data import DataError, DataFile, Table, inline_table, load_columns, resolve_data_path
 from ._view import (
     CHUNK_TOOL,
     VIEW_META_KEY,
     VIEW_URI,
     ViewPayload,
     ViewStore,
+    chunk_chars_for,
     encode_view,
     template_html,
 )
@@ -40,15 +41,27 @@ PNG_WIDTH = 640
 PNG_HEIGHT = 400
 # Fixed JSON framing, text summary, and structured record around inline parts.
 _RESULT_OVERHEAD = 2_000
+# Saved charts are named `xyg-<stem>-<kinds>-<id8>.html`; only names of this
+# shape are ever pruned from the output directory.
+_SAVED_HTML = re.compile(r"^xyg-[A-Za-z0-9_-]+-[0-9a-f]{8}\.html$")
 
 _INSTRUCTIONS = (
-    "XYG draws interactive charts of data files on this computer. Use chart_file for a "
-    "CSV/TSV/Parquet/Arrow path, or chart_spec for several marks or small inline data. "
-    "Data never leaves the machine; the chart appears inline where the app supports "
-    "MCP Apps, as a PNG otherwise, and is always saved as a standalone HTML file."
+    "XYG draws interactive charts of data files in the folders the user allowed with "
+    "--root. Use chart_file for a CSV/TSV/Parquet/Arrow path, or chart_spec for several "
+    "marks or small inline data. Files are read and compiled on the user's computer and "
+    "XYG hosts nothing, but each result (summary text, column names, chart data, and a "
+    "preview image) is returned to the chat app, which may send it to its model provider. "
+    "The chart appears inline where the app supports MCP Apps and is saved as a "
+    "standalone HTML file."
 )
 
 Kind = Literal["scatter", "line", "area", "bar", "histogram", "density"]
+
+
+@dataclass(frozen=True)
+class Preview:
+    data: bytes
+    mime_type: str
 
 
 @dataclass(frozen=True)
@@ -59,15 +72,9 @@ class ChartOutcome:
     structured: dict[str, Any]
     view: ViewPayload
     inline_view: bool
-    image: Optional["Preview"]
+    image: Optional[Preview]
     image_note: Optional[str]
     html_path: Path
-
-
-@dataclass(frozen=True)
-class Preview:
-    data: bytes
-    mime_type: str
 
 
 def _b64_chars(data: bytes) -> int:
@@ -86,13 +93,12 @@ class ChartService:
     def __init__(self, config: ServerConfig) -> None:
         self.config = config
         self.store = ViewStore(VIEW_CACHE_CHARTS, VIEW_CACHE_BYTES)
+        self.chunk_chars = chunk_chars_for(config.inline_budget)
 
-    def table_from_file(self, path: str, spec: ChartSpec) -> tuple[Table, int, Path]:
-        resolved = resolve_data_path(path, self.config)
-        table, rows = load_columns(
-            resolved, spec.required_columns(), spec.color_names(), self.config
-        )
-        return table, rows, resolved
+    def table_from_file(self, path: str, spec: ChartSpec) -> tuple[Table, int, DataFile]:
+        file = resolve_data_path(path, self.config)
+        table, rows = load_columns(file, spec.required_columns(), spec.color_names(), self.config)
+        return table, rows, file
 
     def render(
         self,
@@ -107,15 +113,7 @@ class ChartService:
         if rows == 0:
             raise DataError(f"{source} has no data rows")
         chart = build_chart(spec, table)
-        view = encode_view(chart)
-        self.store.put(view)
-        self.config.output_dir.mkdir(parents=True, exist_ok=True)
-        kinds = "-".join(dict.fromkeys(mark.kind for mark in spec.marks))
-        safe_stem = (
-            "".join(c if c.isalnum() or c in "-_" else "_" for c in source_stem)[:60] or "chart"
-        )
-        html_path = self.config.output_dir / f"{safe_stem}-{kinds}-{view.chart_id[:8]}.html"
-        chart.to_html(html_path)
+        view = encode_view(chart, chunk_chars=self.chunk_chars)
 
         budget = self.config.inline_budget - _RESULT_OVERHEAD
         # An MCP Apps host shows the view, so its data claims the budget first
@@ -130,7 +128,16 @@ class ChartService:
             budget -= _b64_chars(image.data)
         if not apps_client and view.inline_chars <= budget:
             inline_view = True
+        if not inline_view:
+            if not self.store.fits(view):
+                raise DataError(
+                    "this chart's data is too large for the interactive view; "
+                    "use kind=density for large scatter data"
+                )
+            self.store.put(view)
 
+        kinds = "-".join(dict.fromkeys(mark.kind for mark in spec.marks))
+        html_path = self._save_html(chart, source_stem, kinds, view.chart_id)
         x_cols = ", ".join(dict.fromkeys(m.x for m in spec.marks if m.x))
         y_cols = ", ".join(dict.fromkeys(m.y for m in spec.marks if m.y))
         lines = [
@@ -138,7 +145,7 @@ class ChartService:
             + (f"; y: {y_cols})" if y_cols else ")"),
             f"Interactive HTML saved to {html_path}",
             "The interactive chart is shown inline where this app supports MCP Apps"
-            + ("." if inline_view else "; its data streams to the view in chunks."),
+            + ("." if inline_view else "; its data loads into the view in chunks."),
         ]
         if image_note:
             lines.append(image_note + ".")
@@ -162,7 +169,35 @@ class ChartService:
             html_path=html_path,
         )
 
-    def _preview(self, chart: Any, budget_chars: int) -> tuple[Optional["Preview"], Optional[str]]:
+    def _save_html(self, chart: Any, source_stem: str, kinds: str, chart_id: str) -> Path:
+        out = self.config.output_dir
+        out.mkdir(parents=True, exist_ok=True)
+        stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in source_stem)[:60] or "chart"
+        path = out / f"xyg-{stem}-{kinds}-{chart_id[:8]}.html"
+        chart.to_html(path)
+        self._prune_html(keep=path)
+        return path
+
+    def _prune_html(self, *, keep: Path) -> None:
+        """Delete the oldest saved charts beyond ``--keep-html`` (ours only)."""
+        saved = []
+        for entry in self.config.output_dir.iterdir():
+            if entry == keep or not _SAVED_HTML.match(entry.name):
+                continue
+            try:
+                info = entry.lstat()
+            except OSError:
+                continue
+            if entry.is_file() and not entry.is_symlink():
+                saved.append((info.st_mtime, entry))
+        saved.sort(reverse=True)
+        for _, entry in saved[self.config.keep_html - 1 :]:
+            try:
+                entry.unlink()
+            except OSError:
+                log.warning("could not prune %s", entry)
+
+    def _preview(self, chart: Any, budget_chars: int) -> tuple[Optional[Preview], Optional[str]]:
         """A static preview for hosts that show only images, within budget.
 
         Native PNG first (no browser). Dense line/scatter PNGs can outgrow the
@@ -193,22 +228,19 @@ class ChartService:
             return fitted
         return _fit(Preview(jpeg, "image/jpeg"), budget_chars)
 
-    def chunk(self, chart_id: str, index: int) -> dict[str, Any]:
+    def chunk(self, chart_id: object, index: object) -> dict[str, Any]:
+        if not isinstance(chart_id, str) or len(chart_id) > 64:
+            raise DataError("chart_id must be the chart_id of a chart tool result")
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise DataError("index must be an integer")
         view = self.store.get(chart_id)
         if view is None:
             raise DataError("chart data has expired; run the chart tool again")
         count = view.chunk_count
         if not 0 <= index < count:
             raise DataError(f"chunk index must be from 0 to {count - 1}")
-        piece: dict[str, Any] = {
-            "chartId": chart_id,
-            "index": index,
-            "count": count,
-            "data": view.chunk(index),
-        }
-        if index == 0:
-            piece["spec"] = view.spec
-        return piece
+        part, text = view.piece(index)
+        return {"chartId": chart_id, "index": index, "count": count, "part": part, "text": text}
 
 
 def tool_result(outcome: ChartOutcome) -> CallToolResult:
@@ -245,13 +277,13 @@ async def _run_chart(
 
     def work() -> ChartOutcome:
         if path is not None:
-            table, rows, resolved = service.table_from_file(path, spec)
+            table, rows, file = service.table_from_file(path, spec)
             return service.render(
                 spec,
                 table,
                 rows,
-                source=resolved.name,
-                source_stem=resolved.stem,
+                source=file.path.name,
+                source_stem=file.path.stem,
                 apps_client=apps_client,
             )
         table, rows = inline_table(columns, service.config)
@@ -260,9 +292,14 @@ async def _run_chart(
         )
 
     try:
-        outcome = await to_thread.run_sync(work)
+        outcome = await asyncio.to_thread(work)
     except DataError as exc:
         return _error(str(exc))
+    except (MemoryError, OverflowError):
+        return _error(
+            "XYG ran out of memory building this chart; use fewer rows, kind=density, "
+            "or a smaller file"
+        )
     except (ValueError, TypeError) as exc:
         # Engine validation (e.g. an empty or all-NaN column) in user terms.
         return _error(f"XYG could not build this chart: {exc}")
@@ -273,7 +310,11 @@ def create_server(config: ServerConfig) -> MCPServer:
     """Build the MCP server: two chart tools, one app-only chunk tool, one view."""
     service = ChartService(config)
     apps = Apps()
-    read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+    # The chart tools read only allowed files, but they do write the saved
+    # HTML chart, so they are not advertised as read-only.
+    chart_hints = ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+    )
     roots = ", ".join(str(root) for root in config.roots)
 
     @apps.tool(
@@ -282,29 +323,26 @@ def create_server(config: ServerConfig) -> MCPServer:
         title="Chart a local data file",
         description=(
             "Draw an interactive XYG chart from a local CSV, TSV, Parquet, or Arrow file. "
-            f"Paths must be inside: {roots} (relative paths resolve against the first). "
-            "kind: scatter (x, y, optional color column or CSS color), line/area (x, y; a "
-            "color column splits series), bar (x categories, y values), histogram (x only), "
-            "density (x, y; aggregated scatter for very many points). Returns the chart view, "
-            "a PNG preview when it fits, and the path of a saved standalone HTML file."
+            f"path: a file inside {roots} (relative paths resolve against the first; hidden "
+            "files are refused). kind: scatter (x, y, optional color column or CSS color), "
+            "line/area (x, y; a color column splits series), bar (x categories, y values), "
+            "histogram (x values only; optional bins 1-1000), density (x, y; aggregated scatter "
+            "for very many points). title/x_label/y_label: optional text. Returns the chart "
+            "view, a preview image when it fits, and the path of a saved standalone HTML file."
         ),
-        annotations=read_only,
+        annotations=chart_hints,
     )
     async def chart_file(
         ctx: Context,
-        path: Annotated[
-            str, Field(description="Data file path (.csv, .tsv, .parquet, .arrow, .feather)")
-        ],
-        kind: Annotated[Kind, Field(description="Chart kind")],
-        x: Annotated[str, Field(description="Column for the x axis (histogram: the values)")],
-        y: Annotated[
-            Optional[str], Field(description="Column for the y axis (not for histogram)")
-        ] = None,
-        color: Annotated[Optional[str], Field(description="Color column, or a CSS color")] = None,
-        title: Annotated[Optional[str], Field(description="Chart title")] = None,
-        x_label: Annotated[Optional[str], Field(description="X axis label")] = None,
-        y_label: Annotated[Optional[str], Field(description="Y axis label")] = None,
-        bins: Annotated[Optional[int], Field(description="Histogram bin count (1-1000)")] = None,
+        path: str,
+        kind: Kind,
+        x: str,
+        y: Optional[str] = None,
+        color: Optional[str] = None,
+        title: Optional[str] = None,
+        x_label: Optional[str] = None,
+        y_label: Optional[str] = None,
+        bins: Optional[int] = None,
     ) -> CallToolResult:
         mark: dict[str, Any] = {"type": kind, "x": x}
         for key, value in (("y", y), ("color", color), ("bins", bins)):
@@ -330,25 +368,21 @@ def create_server(config: ServerConfig) -> MCPServer:
             "Draw an interactive XYG chart from a JSON description: one data source and up to "
             '8 marks. data is {"path": "..."} for a local file (same rules as chart_file) or '
             '{"columns": {"name": [values...]}} for small inline data (at most '
-            f'{config.max_inline_values} values in total). Each mark: {{"type": one of '
+            f'{config.max_inline_values} values in total). marks: list of {{"type": one of '
             f'{", ".join(MARK_KINDS)}, "x": column, "y": column, "color": column or CSS '
-            'color, "name": legend label, "bins": histogram bins}.'
+            'color, "name": legend label, "bins": histogram bins}. Optional title, x_label, '
+            "y_label, and height (200-1200 pixels)."
         ),
-        annotations=read_only,
+        annotations=chart_hints,
     )
     async def chart_spec(
         ctx: Context,
-        data: Annotated[
-            dict[str, Any],
-            Field(description='{"path": "<file>"} or {"columns": {"<name>": [values]}}'),
-        ],
-        marks: Annotated[list[dict[str, Any]], Field(description="Marks to draw, 1 to 8")],
-        title: Annotated[Optional[str], Field(description="Chart title")] = None,
-        x_label: Annotated[Optional[str], Field(description="X axis label")] = None,
-        y_label: Annotated[Optional[str], Field(description="Y axis label")] = None,
-        height: Annotated[
-            Optional[int], Field(description="Chart height in pixels (200-1200)")
-        ] = None,
+        data: dict[str, Any],
+        marks: list[dict[str, Any]],
+        title: Optional[str] = None,
+        x_label: Optional[str] = None,
+        y_label: Optional[str] = None,
+        height: Optional[int] = None,
     ) -> CallToolResult:
         try:
             spec = parse_chart(marks, title=title, x_label=x_label, y_label=y_label, height=height)
@@ -361,20 +395,7 @@ def create_server(config: ServerConfig) -> MCPServer:
             return _error("data.path must be a string")
         return await _run_chart(service, ctx, spec, path=path, columns=data.get("columns"))
 
-    @apps.tool(
-        resource_uri=VIEW_URI,
-        visibility=["app"],
-        name=CHUNK_TOOL,
-        title="XYG view data chunk",
-        description="Internal: the XYG chart view fetches large chart payloads in base64 slices.",
-        annotations=read_only,
-    )
-    async def xyg_view_chunk(
-        chart_id: Annotated[
-            str, Field(description="chart_id from a chart tool result", max_length=64)
-        ],
-        index: Annotated[int, Field(description="Chunk index", ge=0)],
-    ) -> CallToolResult:
+    async def xyg_view_chunk(chart_id: str, index: int) -> CallToolResult:
         try:
             piece = service.chunk(chart_id, index)
         except DataError as exc:
@@ -392,13 +413,26 @@ def create_server(config: ServerConfig) -> MCPServer:
         description="Interactive XYG chart view (offline client + inline Rust/WASM ticks)",
         prefers_border=True,
     )
-    return MCPServer(
+    server = MCPServer(
         "xyg",
         title="XYG charts",
         instructions=_INSTRUCTIONS,
         version=_version(),
         extensions=[apps],
     )
+    # App-only (`visibility: ["app"]`) and bound to no UI resource of its own:
+    # the view calls it; the model never sees it (ext-apps McpUiToolMeta).
+    server.add_tool(
+        xyg_view_chunk,
+        name=CHUNK_TOOL,
+        title="XYG view data chunk",
+        description="Internal: the XYG chart view fetches large chart payloads in slices.",
+        annotations=ToolAnnotations(
+            read_only_hint=True, destructive_hint=False, open_world_hint=False
+        ),
+        meta={"ui": {"visibility": ["app"]}},
+    )
+    return server
 
 
 def _version() -> str:
@@ -412,5 +446,4 @@ def _version() -> str:
 
 def run_stdio(config: ServerConfig) -> None:
     """Serve over stdin/stdout until the client disconnects."""
-    server = create_server(config)
-    anyio.run(server.run_stdio_async)
+    create_server(config).run("stdio")

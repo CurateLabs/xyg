@@ -7,27 +7,31 @@ from email.message import Message
 
 BASE_DEPENDENCY_FLOORS = (("anywidget", "0.9"), ("numpy", "1.24"))
 # The one optional extra: `xyg[mcp]`, the local stdio MCP server (#1125,
-# spec/design/mcp-server.md). Each extra may name only its own packages, and
-# only under its own `extra == "..."` marker; no framework extra ships.
-OPTIONAL_EXTRAS = {"mcp": frozenset({"mcp"})}
-_EXTRA_MARKER = re.compile(r"""^\s*extra\s*==\s*(['"])(?P<extra>[a-z0-9-]+)\1\s*$""")
-
-
-def _optional_extra_requirement(requirement: str) -> bool:
-    """True for `<pkg>...; extra == "<name>"` naming an allowed extra's package."""
-    if ";" not in requirement:
-        return False
-    marker = _EXTRA_MARKER.match(requirement.split(";", 1)[1])
-    if marker is None:
-        return False
-    allowed = OPTIONAL_EXTRAS.get(marker.group("extra"))
-    return allowed is not None and _dependency_name(requirement) in allowed
+# spec/design/mcp-server.md). Each extra may name only its own packages, each
+# with exactly its declared version range (no bracketed extras, no other
+# markers), and only under its own `extra == "..."` marker.
+OPTIONAL_EXTRAS = {"mcp": {"mcp": frozenset({">=2.3", "<3"})}}
+_EXTRA_REQUIREMENT = re.compile(
+    r"""^\s*(?P<name>[A-Za-z0-9_.-]+)\s*(?P<spec>[<>=!~][^;\[]*?)\s*;"""
+    r"""\s*extra\s*==\s*(['"])(?P<extra>[a-z0-9-]+)\3\s*$"""
+)
 
 
 def _dependency_name(requirement: str) -> str:
     requirement = requirement.split(";", 1)[0].strip()
     match = re.match(r"([A-Za-z0-9_.-]+)", requirement)
     return "" if match is None else match.group(1).replace("_", "-").lower()
+
+
+def _optional_extra_requirement(requirement: str) -> bool:
+    """True only for `<pkg><declared range>; extra == "<name>"` of an allowed extra."""
+    match = _EXTRA_REQUIREMENT.match(requirement)
+    if match is None:
+        return False
+    allowed = OPTIONAL_EXTRAS.get(match.group("extra"), {})
+    expected = allowed.get(match.group("name").replace("_", "-").lower())
+    specifiers = frozenset(part.replace(" ", "") for part in match.group("spec").split(","))
+    return expected is not None and specifiers == expected
 
 
 def _is_valid_base_requirement(requirement: str, package: str, minimum: str) -> bool:

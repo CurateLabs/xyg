@@ -21,8 +21,10 @@ def _parser() -> argparse.ArgumentParser:
         help="run the local stdio MCP server for desktop chat apps (needs xyg[mcp])",
         description=(
             "Serve XYG chart tools over MCP stdio so Claude Desktop, ChatGPT Desktop, "
-            "and other MCP Apps hosts can show interactive charts of local files. "
-            "Nothing is uploaded or hosted: data is read and compiled on this machine."
+            "and other MCP Apps hosts can show interactive charts of files in the --root "
+            "folders. Files are read and compiled on this machine and XYG hosts nothing; "
+            "each tool result (summary, column names, chart data, preview image) goes to "
+            "the chat app, which may send it to its model provider."
         ),
     )
     mcp.add_argument(
@@ -30,13 +32,26 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         default=None,
         metavar="DIR",
-        help="directory the tools may read data files from (repeatable; default: home directory)",
+        required=True,
+        help="data folder the tools may read (required; repeatable; never a filesystem root)",
     )
     mcp.add_argument(
         "--output-dir",
         default=None,
         metavar="DIR",
         help="where saved HTML charts are written (default: ~/.cache/xyg/mcp)",
+    )
+    mcp.add_argument(
+        "--allow-hidden",
+        action="store_true",
+        help="also allow hidden files and folders (names starting with '.') under a root",
+    )
+    mcp.add_argument(
+        "--keep-html",
+        type=int,
+        default=None,
+        metavar="N",
+        help="saved HTML charts kept in the output folder; older ones are deleted (default: 50)",
     )
     mcp.add_argument(
         "--max-file-mb",
@@ -72,6 +87,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 output_dir=args.output_dir,
                 max_file_mb=args.max_file_mb,
                 inline_budget=args.inline_budget,
+                allow_hidden=args.allow_hidden,
+                keep_html=args.keep_html,
             )
         except (ImportError, ValueError) as exc:
             # stdout is the MCP stream; diagnostics go to stderr only.

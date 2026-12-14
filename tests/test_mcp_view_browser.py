@@ -103,12 +103,13 @@ window.addEventListener("message", (event) => {
   methods.push(message.method || "response");
   const reply = (result) => send({ jsonrpc: "2.0", id: message.id, result });
   if (message.method === "ui/initialize") {
-    reply({
+    // __INIT_DELAY__ ms: a slow host, so any early host request would show.
+    setTimeout(() => reply({
       protocolVersion: "2026-01-26",
       hostInfo: { name: "xyg-mock-host", version: "0" },
       hostCapabilities: { serverTools: {} },
       hostContext: { theme: "light", displayMode: "inline" },
-    });
+    }), __INIT_DELAY__);
   } else if (message.method === "ui/notifications/initialized") {
     send({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: {} } });
     send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: toolResult });
@@ -162,13 +163,27 @@ def _server_outputs(tmp_path: Path, *, inline_budget: int, points: int) -> tuple
     return template, result.model_dump(by_alias=True, mode="json", exclude_none=True), chunks
 
 
-def _host_page(template: str, result: dict, chunks: dict, host_csp: str) -> str:
+def _host_page(
+    template: str,
+    result: dict,
+    chunks: dict,
+    host_csp: str,
+    *,
+    openai_globals: bool = False,
+    init_delay_ms: int = 0,
+) -> str:
     csp_meta = f'<meta http-equiv="Content-Security-Policy" content="{host_csp}">'
-    view = template.replace("<head>", "<head>" + csp_meta + _OBSERVER, 1).replace(
+    head = csp_meta + _OBSERVER
+    if openai_globals:
+        # ChatGPT-style globals hydrated before the bridge handshake completes.
+        output = export._json_for_inline_script(result.get("structuredContent"))
+        head += f"<script>window.openai = {{ toolOutput: {output} }};</script>"
+    view = template.replace("<head>", "<head>" + head, 1).replace(
         "</body>", _INNER_PROBE + "</body>", 1
     )
     return (
-        _HOST.replace("__TEMPLATE__", export._json_for_inline_script(view))
+        _HOST.replace("__INIT_DELAY__", str(int(init_delay_ms)))
+        .replace("__TEMPLATE__", export._json_for_inline_script(view))
         .replace("__RESULT__", export._json_for_inline_script(result))
         .replace("__CHUNKS__", export._json_for_inline_script(chunks))
     )
@@ -203,6 +218,22 @@ def test_chunked_payload_streams_through_host_tool_calls(tmp_path: Path) -> None
     assert out["mcp"] == "rendered", out
     assert out["state"] == "rust-wasm", out
     assert out["methods"].count("tools/call") == len(chunks)
+    assert out["methods"].index("tools/call") > out["methods"].index("ui/notifications/initialized")
+
+
+@requires_inline_wasm
+def test_openai_globals_wait_for_the_handshake_before_fetching(tmp_path: Path) -> None:
+    # The view sees a chunk handle in window.openai.toolOutput at load, while
+    # the host answers ui/initialize late: no tools/call may precede it.
+    template, result, chunks = _server_outputs(tmp_path, inline_budget=8_000, points=5_000)
+    page = _host_page(
+        template, result, chunks, WASM_HOST_CSP, openai_globals=True, init_delay_ms=600
+    )
+    out = _probe(tmp_path, page, "openai_globals.html")
+    assert out["mcp"] == "rendered", out
+    methods = out["methods"]
+    assert methods[:2] == ["ui/initialize", "ui/notifications/initialized"], methods
+    assert methods.count("tools/call") == len(chunks)
 
 
 def test_default_host_csp_paints_the_chart_and_fails_ticks_closed(tmp_path: Path) -> None:

@@ -23,8 +23,11 @@ its acceptance remains gated by #108.
   or small inline tables. Each result returns an MCP Apps view
   (`ui://xyg/chart`: the offline client loaded once, chart payload per call as
   base64 typed buffers), a native PNG preview when it fits a 120,000-character
-  budget, and a saved standalone HTML file. Paths must resolve inside
-  `--root` folders. Rendering inside Claude Desktop and ChatGPT Desktop is not
+  budget, and a saved standalone HTML file. `--root` is required: paths must
+  resolve inside the named folders, and hidden files are refused unless
+  `--allow-hidden`. Saved charts beyond `--keep-html` (default 50) are pruned.
+  Tool results, including column names and a preview image, go to the chat
+  app and may reach its model provider. Rendering inside Claude Desktop and ChatGPT Desktop is not
   yet verified; see `spec/design/mcp-server.md` and
   `docs/integrations/desktop-chat-apps.md`. The release artifact metadata
   policy now allows exactly this one extra.

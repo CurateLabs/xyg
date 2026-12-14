@@ -7,9 +7,12 @@ description: Show interactive XYG charts of local files inside Claude Desktop an
 
 `xyg mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io)
 server. A desktop chat app starts it on your computer, and the assistant can
-then chart CSV, TSV, Parquet, and Arrow files from folders you allow. XYG
-hosts nothing: files are read and compiled on your machine, and the chart
-reaches only the chat app that called the tool.
+then chart CSV, TSV, Parquet, and Arrow files from the folders you name with
+`--root`. XYG hosts nothing and files are read and compiled on your machine.
+Each tool result goes to your chat app, which may send it to its model
+provider. A result includes a summary with the file name, row count and column
+names, the chart's data, and a preview image. Only allow folders whose
+contents you are willing to share that way.
 
 Each chart result contains:
 
@@ -30,23 +33,28 @@ The server needs the optional `mcp` extra. With [uv](https://docs.astral.sh/uv/)
 no separate install step is needed:
 
 ~~~bash
-uvx --from "xyg[mcp]" xyg mcp --help
+uvx --from "xyg[mcp]" xyg mcp --root ~/data
 ~~~
 
 Or install it into an environment with `pip install "xyg[mcp]"` and run
-`xyg mcp`. From a source checkout, use
-`uv run --directory /path/to/xyg --extra mcp xyg mcp`.
+`xyg mcp --root ~/data`. From a source checkout, use
+`uv run --directory /path/to/xyg --extra mcp xyg mcp --root ~/data`.
 
 Options:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--root DIR` | your home directory | Folder the tools may read. Repeat for several. Relative paths resolve against the first. |
+| `--root DIR` | required | Folder the tools may read. Repeat for several. Relative paths resolve against the first. A filesystem root is refused. |
+| `--allow-hidden` | off | Also allow hidden files and folders (names starting with `.`) inside a root. |
 | `--output-dir DIR` | `~/.cache/xyg/mcp` | Where saved HTML charts go. |
+| `--keep-html N` | `50` | Saved charts kept; older `xyg-*.html` charts in the output folder are deleted. |
 | `--max-file-mb MB` | `256` | Largest file a tool reads. |
 | `--inline-budget CHARS` | `120000` | Largest result that carries chart data inline. Larger charts load in chunks. |
 
-Prefer a narrow `--root` (a data folder) over your whole home directory.
+Choose a narrow `--root`, such as a data folder, rather than your home
+directory. A chart request can come from text the assistant read, such as a
+web page or document, so any file the server can read could end up in a
+result.
 
 ## Claude Desktop
 
@@ -81,9 +89,10 @@ command = "uvx"
 args = ["--from", "xyg[mcp]", "xyg", "mcp", "--root", "/Users/you/data"]
 ~~~
 
-This route is **unverified**. Reports say local servers configured this way
-appear in Codex sessions but may not appear in ordinary chats. If the tools
-are missing, use Codex or Claude Desktop.
+This route is **unverified**: it has not been tested with ChatGPT Desktop.
+Reports say local servers configured this way appear in Codex sessions but may
+not appear in ordinary chats. If the tools are missing, use Codex or Claude
+Desktop.
 
 ## Tools
 
@@ -91,7 +100,7 @@ are missing, use Codex or Claude Desktop.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
-| `path` | yes | File inside an allowed root |
+| `path` | yes | File inside an allowed root (hidden names refused unless `--allow-hidden`) |
 | `kind` | yes | `scatter`, `line`, `area`, `bar`, `histogram`, or `density` |
 | `x` | yes | X column (histogram: the values) |
 | `y` | except histogram | Y column |

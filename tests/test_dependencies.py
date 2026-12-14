@@ -66,27 +66,40 @@ def test_core_package_does_not_import_consumer_frameworks() -> None:
     assert violations == [], f"python/xyg must stay framework-free: {violations}"
 
 
+def _sdk_imports(nodes: list[ast.stmt]) -> list[str]:
+    names: list[str] = []
+    for node in nodes:
+        for child in ast.walk(node):
+            if isinstance(child, ast.Import):
+                names.extend(alias.name for alias in child.names)
+            elif isinstance(child, ast.ImportFrom) and child.level == 0 and child.module:
+                names.append(child.module)
+    return [name for name in names if name.split(".", 1)[0] in {"mcp", "mcp_types"}]
+
+
 def test_only_the_mcp_server_imports_the_mcp_sdk() -> None:
     # `xyg.mcp._server` is the single module that imports the optional SDK at
-    # load; `xyg.mcp/__init__` imports it only lazily (require_sdk) or for
-    # typing, which tests/test_mcp_optional.py proves at runtime. Every other
-    # module stays importable without the extra (spec/design/mcp-server.md §5).
-    allowed = {CORE_PACKAGE / "mcp" / "_server.py", CORE_PACKAGE / "mcp" / "__init__.py"}
+    # load. `xyg.mcp/__init__` may import it only inside a function (lazily)
+    # or under `if TYPE_CHECKING:`; every other module never imports it
+    # (spec/design/mcp-server.md §5; runtime proof in tests/test_mcp_optional.py).
+    server = CORE_PACKAGE / "mcp" / "_server.py"
+    init = CORE_PACKAGE / "mcp" / "__init__.py"
     violations: list[str] = []
     for path in sorted(CORE_PACKAGE.rglob("*.py")):
-        if path in allowed:
+        if path == server:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                names = [node.module]
-            else:
-                continue
-            violations.extend(
-                f"{path.relative_to(ROOT)} imports {name}"
-                for name in names
-                if name.split(".", 1)[0] in {"mcp", "mcp_types"}
-            )
+        body = tree.body
+        if path == init:
+            body = [
+                node
+                for node in tree.body
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and not (
+                    isinstance(node, ast.If)
+                    and isinstance(node.test, ast.Name)
+                    and node.test.id == "TYPE_CHECKING"
+                )
+            ]
+        violations.extend(f"{path.relative_to(ROOT)} imports {name}" for name in _sdk_imports(body))
     assert violations == []
