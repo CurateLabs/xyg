@@ -110,11 +110,13 @@ and is never imported by this preflight; the existing constrained installation
 commands remain unchanged.
 
 The workflow remains manual-only with the same default ceiling experiment,
-single job/status, actions and pins, Blacksmith macOS M4 runner, capacity,
-720-minute job timeout, exact-SHA report binding, main-only comparison
+single job/status, actions and pins, exact-SHA report binding, main-only comparison
 allocation authority, and all source/memory/disk/phase/step budgets. No
 dependency is added or widened. Failure cells and count/oracle acceptance
-remain governed by their existing independent contracts.
+remain governed by their existing independent contracts. The provider migration
+uses Groundbox Linux x64 (16 vCPU, 64 GB) with a 360-minute provider limit,
+explicit paid-run opt-in, and unchanged per-process budgets. Its reports form a
+new environment series; the previous Mac measurements remain historical.
 
 ## Review finding and disposition
 

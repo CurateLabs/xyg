@@ -179,24 +179,33 @@ CurateLabs/xyg is a permanently divergent product repository, not a deployment
 branch of `reflex-dev/xy`. CI therefore retains only workflows whose external
 integrations are owned or explicitly controlled by CurateLabs:
 
-- Routine Actions jobs use free standard GitHub-hosted runners because this
-  repository is public. The canonical Linux image is `ubuntu-24.04`, with
-  `ubuntu-24.04-arm`, `windows-2025` and `macos-15` for native platform checks
-  and release builds. Preserve all product-test commands, `merge_group`, and
-  the required `Release surfaces` aggregate when changing runner capacity.
-  `ci.yml`, `docs.yml`, and `binder.yml` remain hard verification paths.
-- `codspeed.yml` retains its dedicated `codspeed-macro` bare-metal measurement
-  job and GitHub OIDC to the CurateLabs CodSpeed project. Ordinary hosted
-  measurements must not be spliced into that hardware-specific trend.
-- `benchmark-refresh.yml` and `ceiling-benchmark.yml` are manual evidence
-  workflows. The ceiling sweep requires 48 GB and therefore retains the billed
-  `blacksmith-12vcpu-macos-15` Apple Silicon M4 runner. Its
-  `allow_paid_runner` input defaults to false; a caller must explicitly enable
-  it. Its 720-minute limit can cost up to $115.20 at $0.16/min. This is the
-  sole paid Blacksmith job allowed by workflow policy.
-- `publish.yaml` retains every guarded platform build and clean-install test.
+- Routine Actions jobs use fixed-size Groundbox runners. Linux uses
+  `groundbox-4vcpu-ubuntu-2404`, with `groundbox-4vcpu-ubuntu-2404-arm`,
+  `groundbox-windows-4vcpu` and `groundbox-macos-6vcpu` for native platform
+  checks and release builds. Keep the Groundbox GitHub App installed for the
+  repository and allow public repositories in its runner group. Preserve every
+  product-test command, `merge_group`, and the required `Release surfaces` gate.
+- `codspeed.yml` retains the dedicated `codspeed-macro` bare-metal measurement
+  job. Changing that host would invalidate the hardware-specific trend; it is
+  a separate CodSpeed service and never used Blacksmith.
+- `benchmark-refresh.yml` and `ceiling-benchmark.yml` stay manual. The full
+  ceiling sweep requires at least 48 GB, so it uses Groundbox Linux x64
+  `groundbox-16vcpu-ubuntu-2404` with 64 GB. Groundbox's 12 GB Mac cannot hold
+  that workload. `allow_paid_runner` defaults to false. The 360-minute cap
+  matches Groundbox's six-hour job limit and costs at most $8.82 at $0.0245/min;
+  narrow a sweep that outgrows it. Retain all per-process memory and data-size
+  guards. This host change starts a new measurement environment: preserve old
+  Mac receipts as history and do not splice their times into the Linux series.
+  The `colored-browser-hardware` experiment cannot qualify on this runner:
+  its unchanged guards require Darwin arm64 and Apple M4 Metal, so Linux
+  always refuses. Retain those guards and use the recorded reference
+  environment for hardware qualification.
+- `publish.yaml` retains its native platform builds and clean-install tests.
+  Its npm OIDC publisher stays on GitHub's hosted runner: npm does not accept
+  trusted publishing/provenance from self-hosted Groundbox jobs. This job was
+  already outside Blacksmith. No new long-lived npm credential is introduced.
 
-Playwright browsers use GitHub Actions dependency caches. Chromium-only install
+Playwright browsers use Actions dependency caches on Groundbox. Chromium-only install
 steps have a ten-minute bound and the three-engine install a fifteen-minute
 bound. Keep browser downloads separate from bounded browser-specific system
 library installation. The existing apt archive cache and needrestart controls

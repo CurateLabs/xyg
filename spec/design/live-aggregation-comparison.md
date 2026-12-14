@@ -168,8 +168,9 @@ Local measurements stop at one million actual rows. This is a measurement
 scope, not a billion-row impossibility claim. Three f64 columns require 24 GB
 of file data; the new optional two-f64 source requires **16,000,000,000 bytes**
 at a true billion rows. Neither mapped-file size is itself RSS. The existing
-manual `ceiling-benchmark.yml` lane documents Blacksmith macOS 15 M4, 48 GB RAM,
-250 GB SSD and a 20 GiB per-process-tree RSS guard. The optional comparison now
+manual `ceiling-benchmark.yml` lane now uses Groundbox Linux x64, 64 GB RAM,
+with its existing 20 GiB per-process-tree RSS guard; older receipts below name
+the Blacksmith macOS host they actually measured. The optional comparison now
 runs in that existing lane; the first actual dispatch is retained below. No new
 workflow, job, paid capacity or cap increase is introduced. Whether a true
 1B mapped source plus each backend's derived state fits must be measured;
@@ -350,8 +351,9 @@ controls). Those bounded checks do not qualify an actual-scale result.
 The existing `ceiling-benchmark.yml` workflow has an optional
 `experiment: density-comparison` choice. Its default remains the original
 ceiling ladder. The optional comparison uses the same single documented
-Blacksmith macOS M4 job (48 GB RAM, 250 GB SSD, 720-minute job timeout), with
-no runner, job or capacity addition. It is main-only and reuses the prepared
+Groundbox Linux x64 job (16 vCPU, 64 GB RAM, 360-minute provider limit).
+This replaces the former 48 GB Mac without reducing the per-process budgets;
+results on the new host must not be mixed with the old host's timing series. It is main-only and reuses the prepared
 native core, client and Chromium. The optional hvPlot dependencies use the
 existing comparison lock. The repaired lane fixes Python to 3.12, targets the
 constrained environment explicitly for every later Python command, and checks

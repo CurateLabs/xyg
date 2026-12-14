@@ -138,8 +138,8 @@ reported).
 
 ## 4. Environment & disclosure protocol
 
-- **Two tiers of numbers:** (a) CI numbers — standard GitHub-hosted
-  `ubuntu-24.04` runner image (historical runs used Blacksmith),
+- **Two tiers of numbers:** (a) CI numbers — Groundbox
+  `groundbox-4vcpu-ubuntu-2404` runner image (historical runs used Blacksmith),
   SwiftShader software GL; reproducible from the repo workflow, labeled
   "CI (software GL)"; (b) reference-hardware numbers — one pinned desktop
   spec (documented CPU/GPU/driver/browser build), labeled as such. Never mix

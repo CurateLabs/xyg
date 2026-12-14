@@ -21,7 +21,7 @@ concurrency:
 jobs:
   request:
     name: Optional CodeRabbit review authorization
-    runs-on: ubuntu-24.04
+    runs-on: groundbox-4vcpu-ubuntu-2404
     permissions:
       checks: read
       contents: read

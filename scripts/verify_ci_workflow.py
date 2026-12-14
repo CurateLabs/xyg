@@ -61,12 +61,12 @@ REQUIRED_RELEASE_JOBS = {
     "publish-npm",
     "github-release",
 }
-ALLOWED_HOSTED_RUNNERS = {
-    "ubuntu-24.04",
-    "ubuntu-24.04-arm",
-    "windows-2025",
-    "macos-15",
-    "macos-15-intel",
+ALLOWED_GROUNDBOX_RUNNERS = {
+    "groundbox-4vcpu-ubuntu-2404",
+    "groundbox-4vcpu-ubuntu-2404-arm",
+    "groundbox-windows-4vcpu",
+    "groundbox-macos-6vcpu",
+    "groundbox-16vcpu-ubuntu-2404",
 }
 CODSPEED_HOSTED_RUNNER = "codspeed-macro"
 
@@ -2556,7 +2556,7 @@ def validate_ci_workflow(path: Path = DEFAULT_CI_WORKFLOW) -> list[str]:
         errors,
         jobs.get("browser_conformance", ""),
         "Install WebKit runtime libraries",
-        "bounded Blacksmith-only WebKit dependency install",
+        "bounded Linux WebKit dependency install",
         "id: webkit-deps",
         "timeout-minutes: 20",
         "npx playwright install-deps webkit",
@@ -2991,8 +2991,8 @@ def validate_final_review_policy(
         errors.append("final CodeRabbit workflow top-level permissions must be empty")
     request = jobs.get("request", "")
     runners, runner_unsafe = _direct_yaml_key_values(request, "runs-on", indent=4)
-    if runner_unsafe or runners != ["ubuntu-24.04"]:
-        errors.append("final CodeRabbit request must run on standard GitHub Linux")
+    if runner_unsafe or runners != ["groundbox-4vcpu-ubuntu-2404"]:
+        errors.append("final CodeRabbit request must run on Groundbox Linux")
     permissions = _unique_mapping_block(request, "permissions", indent=4) or ""
     permission_pairs = [
         (key, value.strip())
@@ -3069,8 +3069,8 @@ def validate_codspeed_workflow(path: Path = DEFAULT_CODSPEED_WORKFLOW) -> list[s
 
     detect = jobs.get("detect", "")
     detect_runners, detect_runner_unsafe = _direct_yaml_key_values(detect, "runs-on", indent=4)
-    if detect_runner_unsafe or detect_runners != ["ubuntu-24.04"]:
-        errors.append("CodSpeed detection must run on free standard GitHub Linux")
+    if detect_runner_unsafe or detect_runners != ["groundbox-4vcpu-ubuntu-2404"]:
+        errors.append("CodSpeed detection must run on free Groundbox Linux")
     detect_permissions = _unique_mapping_block(detect, "permissions", indent=4) or ""
     detect_permission_pairs = [
         (key, value.strip())
@@ -3322,9 +3322,9 @@ _CEILING_RUN_CONTRACTS = {
         "{",
         'echo "### Runner capacity"',
         "echo '```'",
-        "sysctl -n machdep.cpu.brand_string",
-        'echo "cores: $(sysctl -n hw.ncpu)"',
-        'echo "RAM: $(( $(sysctl -n hw.memsize) / 1024 / 1024 / 1024 )) GiB"',
+        "lscpu",
+        'echo "cores: $(getconf _NPROCESSORS_ONLN)"',
+        'echo "RAM: $(( $(getconf _PHYS_PAGES) * $(getconf PAGE_SIZE) / 1024 / 1024 / 1024 )) GiB"',
         "df -h /",
         "echo '```'",
         '} >> "$GITHUB_STEP_SUMMARY"',
@@ -3421,7 +3421,7 @@ _CEILING_RUN_CONTRACTS = {
         "| tee ceiling-summary.md",
         "{",
         'echo "### Ceiling results"',
-        'echo "Runner: blacksmith-12vcpu-macos-15 (Apple Silicon M4, 48 GB RAM)."',
+        'echo "Runner: groundbox-16vcpu-ubuntu-2404 (Linux x64, 64 GB RAM)."',
         'echo "Compare only with reference runs that record the same hardware."',
         "cat ceiling-summary.md",
         '} >> "$GITHUB_STEP_SUMMARY"',
@@ -3522,8 +3522,8 @@ def validate_ceiling_workflow(path: Path = DEFAULT_CEILING_WORKFLOW) -> list[str
         errors.append("ceiling comparison job must keep its exact direct keys")
     for key, expected in {
         "if": "inputs.allow_paid_runner && (inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main')",
-        "runs-on": "blacksmith-12vcpu-macos-15",
-        "timeout-minutes": "720",
+        "runs-on": "groundbox-16vcpu-ubuntu-2404",
+        "timeout-minutes": "360",
     }.items():
         if _direct_yaml_key_values(job, key, indent=4) != ([expected], False):
             errors.append(f"ceiling comparison must keep exact {key}: {expected}")
@@ -3634,7 +3634,7 @@ def validate_ceiling_workflow(path: Path = DEFAULT_CEILING_WORKFLOW) -> list[str
         2: {"enable-cache": "false"},
         3: {"node-version": '"22"'},
         4: {
-            "path": "~/Library/Caches/ms-playwright",
+            "path": "~/.cache/ms-playwright",
             "key": "playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}",
         },
         15: {
@@ -3768,8 +3768,8 @@ def validate_density_workflow(path: Path = DEFAULT_DENSITY_WORKFLOW) -> list[str
     runner, runner_unsafe = _direct_yaml_key_values(density, "runs-on", indent=4)
     condition, condition_unsafe = _direct_yaml_key_values(density, "if", indent=4)
     timeout, timeout_unsafe = _direct_yaml_key_values(density, "timeout-minutes", indent=4)
-    if runner_unsafe or runner != ["ubuntu-24.04"]:
-        errors.append("density authority must use the bounded standard GitHub Linux runner")
+    if runner_unsafe or runner != ["groundbox-4vcpu-ubuntu-2404"]:
+        errors.append("density authority must use the bounded Groundbox Linux runner")
     if condition_unsafe or condition != ["github.ref == 'refs/heads/main'"]:
         errors.append("density authority job must be locked directly to refs/heads/main")
     if timeout_unsafe or timeout != ["90"]:
@@ -4303,14 +4303,14 @@ def validate_release_workflow(path: Path = DEFAULT_RELEASE_WORKFLOW) -> list[str
         "native supported-platform clean-install/load/export conformance (#52)",
         "needs: [node-native-packages, node-facade]",
         "darwin-arm64",
-        "macos-15",
+        "groundbox-macos-6vcpu",
         "darwin-x64",
         "linux-arm64",
-        "ubuntu-24.04-arm",
+        "groundbox-4vcpu-ubuntu-2404-arm",
         "linux-x64",
-        "ubuntu-24.04",
+        "groundbox-4vcpu-ubuntu-2404",
         "win32-x64",
-        "windows-2025",
+        "groundbox-windows-4vcpu",
         "node-platform-${{ matrix.platform }}",
         "npm install --no-audit --no-fund",
         "Expected optional dependency @curatelabs/xyg-node-",
@@ -4324,7 +4324,7 @@ def validate_release_workflow(path: Path = DEFAULT_RELEASE_WORKFLOW) -> list[str
         "release",
         "Windows-host simulated-arm64 unsupported-platform conformance (#52)",
         "needs: [node-facade]",
-        "runs-on: windows-2025",
+        "runs-on: groundbox-windows-4vcpu",
         'resolveNativeLibrary({ platform: "win32", arch: "arm64", env: {}, requireFn })',
         "optional package resolution must not run",
         "XYG Node does not support Windows arm64",
@@ -4480,7 +4480,7 @@ def validate_all_workflows(
 def validate_workflow_hosting_policy(
     workflows_dir: Path = DEFAULT_WORKFLOWS_DIR,
 ) -> list[str]:
-    """Keep routine workflows on free standard GitHub runners and bound browser installs."""
+    """Keep workflows on Groundbox and bound browser installs."""
     errors: list[str] = []
     for path in sorted((*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml"))):
         try:
@@ -4546,7 +4546,7 @@ def validate_workflow_hosting_policy(
                 and runner == CODSPEED_HOSTED_RUNNER
             )
             # Keep the floating Ubuntu alias pinned to the OIDC-only npm job.
-            # Other work uses standard, explicitly versioned hosted images.
+            # Other work uses explicit Groundbox images and sizes.
             npm_trusted_hosted = (
                 path.name == "publish.yaml"
                 and job_name == "publish-npm"
@@ -4555,17 +4555,17 @@ def validate_workflow_hosting_policy(
             paid_ceiling = (
                 path.name == "ceiling-benchmark.yml"
                 and job_name == "ceiling"
-                and runner == "blacksmith-12vcpu-macos-15"
+                and runner == "groundbox-16vcpu-ubuntu-2404"
             )
             if (
                 runner != "${{ matrix.os }}"
-                and runner not in ALLOWED_HOSTED_RUNNERS
+                and runner not in ALLOWED_GROUNDBOX_RUNNERS
                 and not codspeed_hosted
                 and not paid_ceiling
                 and not npm_trusted_hosted
             ):
                 errors.append(
-                    f"{path} job {job_name} must use an approved standard GitHub runner or the "
+                    f"{path} job {job_name} must use an approved Groundbox runner or the "
                     f"dedicated CodSpeed hosted runner, got {runner}"
                 )
             if runner != "${{ matrix.os }}":
@@ -4581,10 +4581,10 @@ def validate_workflow_hosting_policy(
                     "enumerated runner values"
                 )
             for runner in matrix_runners:
-                if runner not in ALLOWED_HOSTED_RUNNERS:
+                if runner not in ALLOWED_GROUNDBOX_RUNNERS:
                     errors.append(
                         f"{path} job {job_name} matrix runner must use an approved "
-                        f"standard GitHub label, got {runner}"
+                        f"Groundbox label, got {runner}"
                     )
         publish_npm_block = job_blocks.get("publish-npm", "")
         publish_npm_runners, publish_npm_runner_unsafe = _direct_yaml_key_values(

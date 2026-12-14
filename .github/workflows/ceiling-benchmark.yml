@@ -4,15 +4,15 @@ name: Interactive ceiling benchmark
 # resident memory that costs. Manual only: a full ladder spawns a fresh
 # interpreter and a fresh browser per cell and runs for hours.
 #
-# Runner: Blacksmith macOS 15 M4 (12 vCPU, 48 GB RAM, 250 GB SSD, arm64).
-# 48 GB is what makes the full 100M ladder reachable — the reference run peaks
+# Runner: Groundbox Ubuntu 24.04 x64 (16 vCPU, 64 GB RAM).
+# At least 48 GB makes the full 100M ladder reachable — the reference run peaks
 # at 15.5 GiB for exact markers at 100M, which does not fit a 16 GB runner.
 #
-# Two things this lane is NOT:
-#   * NOT free. macOS larger runners bill at a high multiplier and a full
-#     ladder is multi-hour. Narrow `sizes` or `arms` for routine checks.
+# Limits of this lane:
+#   * Billed compute. A full ladder is multi-hour. Narrow `sizes` or `arms`
+#     for routine checks and explicitly enable the paid-run input.
 #   * NOT directly comparable to a different published reference machine.
-#     This is an Apple Silicon M4 runner, and the browser rasterizes through
+#     This is a Linux x64 runner, and the browser rasterizes through
 #     SwiftShader by default. Frame-time numbers from here must never be merged
 #     into a hardware-GPU table (benchmarks/README.md: artifacts are
 #     environment-scoped). Publish from the reference run; use this lane to
@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       allow_paid_runner:
-        description: "Authorize billed 48 GB macOS compute (up to $115.20 for 720 minutes)."
+        description: "Authorize billed 64 GB Linux compute (up to $8.82 for 360 minutes)."
         type: boolean
         default: false
       experiment:
@@ -49,7 +49,7 @@ on:
         description: >-
           Per-process-tree RSS guard, not a runner-wide cap. The WebAgg arm
           keeps its server alive while the browser runs, so two trees can be
-          resident at once; keep this under half the runner's 48 GB unless
+          resident at once; keep this under half the runner's 64 GB unless
           only single-tree arms are selected.
         type: string
         default: "20"
@@ -67,10 +67,10 @@ permissions:
 
 jobs:
   ceiling:
-    name: Ceiling sweep (Blacksmith macOS M4, 48 GB)
+    name: Ceiling sweep (Groundbox Linux x64, 64 GB)
     if: inputs.allow_paid_runner && (inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main')
-    runs-on: blacksmith-12vcpu-macos-15
-    timeout-minutes: 720
+    runs-on: groundbox-16vcpu-ubuntu-2404
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,20 +89,20 @@ jobs:
       - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/Library/Caches/ms-playwright
+          path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Record runner capacity
         # The ladder is only meaningful against the machine it ran on: a cell
         # that fails for want of memory or disk must be attributable, and the
-        # memory or the 250 GB SSD must be attributable.
+        # available memory or disk must be attributable.
         run: |
           {
             echo "### Runner capacity"
             echo '```'
-            sysctl -n machdep.cpu.brand_string
-            echo "cores: $(sysctl -n hw.ncpu)"
-            echo "RAM: $(( $(sysctl -n hw.memsize) / 1024 / 1024 / 1024 )) GiB"
+            lscpu
+            echo "cores: $(getconf _NPROCESSORS_ONLN)"
+            echo "RAM: $(( $(getconf _PHYS_PAGES) * $(getconf PAGE_SIZE) / 1024 / 1024 / 1024 )) GiB"
             df -h /
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -210,7 +210,7 @@ jobs:
       - name: Free disk before the sweep
         # A 100M exact-marker page is ~1.07 GB on its own. The harness now
         # releases each page after its probe, but the toolchain above already
-        # occupies several GB of the 250 GB SSD.
+        # occupies several GB of local disk.
         run: df -h /
 
       - name: Run ceiling sweep
@@ -306,7 +306,7 @@ jobs:
             | tee ceiling-summary.md
           {
             echo "### Ceiling results"
-            echo "Runner: blacksmith-12vcpu-macos-15 (Apple Silicon M4, 48 GB RAM)."
+            echo "Runner: groundbox-16vcpu-ubuntu-2404 (Linux x64, 64 GB RAM)."
             echo "Compare only with reference runs that record the same hardware."
             cat ceiling-summary.md
           } >> "$GITHUB_STEP_SUMMARY"
