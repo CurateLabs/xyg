@@ -17,7 +17,7 @@ routing contract.
 | `xyg.export.to_image(fig, ...)` | `python/xyg/export.py:1006` | the implementation both methods delegate to |
 | `xyg.export.write_image(fig, path, ...)` | `python/xyg/export.py:1069` | |
 | `xyg.write_images(figs, paths, ...)` | `python/xyg/export.py:533` | batch, §8 |
-| `xyg.export_config(...)` | `python/xyg/components.py:2301` | declarative defaults, no I/O |
+| `xyg.export_config(...)` | `python/xyg/components.py:3474` | declarative defaults, no I/O |
 | `xyg.Engine` | `python/xyg/export.py:27` | §3 |
 
 `to_image` / `write_image` are **methods**, not package-level functions:
@@ -45,12 +45,76 @@ not `Engine.default` to the browser, so `Engine.auto` there means Chromium, not
 `ExportConfig` is pure description. Beyond seeding the Python defaults above it
 governs the client modebar's download menu (formats and order, filename
 basename); `pdf` and `html` are accepted in `formats=` but are Python-side only
-and are skipped in the browser menu (`js/src/53_interaction.ts:1020-1038`, where
+and are skipped in the browser menu (`js/src/53_interaction.ts:1318-1332`, where
 `EXPORT_ITEMS` enumerates only png/jpeg/webp/svg/csv and the build loop drops any
 configured name with no entry). With no `export` spec the menu falls back to
 `["png", "svg", "csv"]`; an explicit empty list hides the download items.
 When neither an export filename nor a usable chart title supplies a basename,
 browser downloads use `xyg-chart` (for example, `xyg-chart.svg`).
+`delivery=` (§1.1) chooses how the browser hands the bytes over; it has no
+effect on Python export.
+
+### 1.1 Browser modebar delivery
+
+The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
+`_exportCsv`) build a `Blob` in the page and pass it to one exit,
+`_deliverExport(format, blob, filename)`:
+
+1. **`xy:export` event.** A cancelable `CustomEvent` on the chart root
+   (`bubbles`, `composed`) with detail `{format, filename, mime, blob, size,
+   delivery}`. `format` is what was produced (`png`, `jpeg`, `webp`, `svg`,
+   `csv`; a browser without the requested raster encoder yields `png`, and the
+   filename extension follows). `mime` is `blob.type`. A listener that calls
+   `preventDefault()` owns delivery and nothing else happens. This is how a
+   host or wrapper page with its own save API (a chat artifact's save
+   capability, a `postMessage` bridge to a parent page, a VS Code webview
+   message) receives the bytes. The event fires after raster encoding, so a
+   save API that needs user activation still runs within Chromium's transient
+   activation window of the click.
+2. **Delivery** (`export_config(delivery=...)`, default `"auto"`):
+   - `"download"`: `<a download>` on a Blob URL only (the pre-#1124 path).
+   - `"auto"`: the same download. When the chart runs inside a frame
+     (`window.self !== window.top`), it also shows a `role="status"` notice
+     (`[data-xy-export-offer]`, "No download? This viewer may block
+     downloads." with a **Save options** button), which removes itself after
+     12 s.
+   - `"dialog"`: no download attempt; the save dialog opens directly. Use it
+     for hosts known to block downloads.
+3. **Save dialog** (`[data-xy-export-dialog]`, `role="dialog"`, non-modal,
+   inside the chart root). Image formats (PNG/JPEG/WebP/SVG) show the export
+   as an `<img>` with a `data:` URL, which the user can right-click or
+   long-press to save. A `blob:` URL would be blocked by the standalone CSP's
+   `img-src data:`. SVG and CSV get a Copy button, and PNG gets one where
+   `ClipboardItem` exists. CSV also shows a read-only text area. Copy tries
+   `navigator.clipboard` and, for text, falls back to `execCommand("copy")`
+   on the selected text area, because a sandboxed frame's permissions policy
+   usually blocks the async Clipboard API. The status line says "Copied" only
+   when one of those calls confirmed the write. Otherwise it says the viewer
+   blocked clipboard access and reveals and selects the text for a manual
+   copy. Escape or the close button dismisses it and returns focus to the
+   export trigger. Neither element is serialized into SVG/PNG exports, and
+   `destroy()` removes both.
+
+**Why "auto" offers rather than detects.** A page cannot read its frame's
+sandbox flags, and Chromium neither throws nor fires an event when it drops a
+sandboxed download (it does not even log to the page console). An opaque
+origin is no signal either: `file:` pages are opaque and can download, while a
+frame with `allow-same-origin` can still lack `allow-downloads`. So the client
+never claims a download happened or failed. It tries the download, and in the
+one context where blocking is plausible (any frame) it offers the fallback
+next to it. Top-level pages, where downloads work, get no extra chrome.
+Streamlit `components.html` frames and the notebook frame also show the
+notice; `delivery="download"` removes it. A host that knows better cancels
+`xy:export` or sets `delivery`.
+
+**What the browser CSV contains.** The rows embedded in the page, not
+canonical data. Columns are `trace,name,kind,index,x,y,x0,x1,y0,y1,value`.
+x/y traces export the shipped, possibly decimated or LOD-tiered rows. Bars
+and rect marks export edges (`x0..y1`). Heatmaps export one row per cell
+(center plus `value`). Density traces export **no rows**, neither the grid
+nor the retained sample. Values are decoded from the offset-f32 wire buffers
+(§29), so they carry f32 precision. Python `to_image()`/`write_image()` and
+the live hosts' callbacks work from canonical f64 data instead.
 
 Python export runs on the composed chart object. Application HTML consumers
 render its snapshot; they do not create an additional framework export API.

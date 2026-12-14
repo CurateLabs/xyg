@@ -1065,6 +1065,10 @@ CSV. `xyg.export_config(formats=[...])` governs which of `png`, `jpeg`, `webp`,
 `svg`, and `csv` appear and in what order; `pdf` and `html` are Python-side
 formats and are skipped in the client menu. An explicit empty list hides the
 download trigger while the toolbar surface remains draggable.
+Each export dispatches the cancelable `xy:export` event first; in frames that
+may withhold downloads, the client also offers an in-chart save dialog
+(`[data-xy-export-offer]`, `[data-xy-export-dialog]`, styled from the
+`--xy-modebar-*` tokens). See [export.md](export.md) §1.1.
 Client PNG and SVG export snapshot the chart's computed `--chart-*` tokens,
 text color, and font styles so themes inherited from a host application are
 preserved in the downloaded image.

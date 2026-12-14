@@ -2,8 +2,8 @@
 
 Status: current-state inventory (2026-12-14). Public companion:
 `docs/guides/static-html-vs-live-hosts.md`. Open gaps: #1123 (offline ticks; static pages fixed, default widget open),
-#1124 (downloads in sandboxed hosts), #1125 (local MCP server for desktop chat
-apps).
+#1125 (local MCP server for desktop chat apps). #1124 (downloads in sandboxed
+hosts) is addressed by the `xy:export` event and save dialog (§2, §4).
 
 ## 1. Definitions
 
@@ -50,7 +50,7 @@ or skipped.
 | `append()` streaming | absent (snapshot) | incremental tails | `60_entries.ts`; append smoke |
 | Animation | full | + animation callbacks | animation.md §4, §6 |
 | Keyboard traversal, aria-live readout | full | exact readout values | api/interaction.md §8 |
-| Modebar PNG/JPEG/WebP/SVG/CSV | `<a download>` on a blob URL; CSV = embedded rows, density skipped; inert where the frame withholds downloads | Python `to_image()` from canonical data | `53_interaction.ts`; api/export.md §1; #1124 |
+| Modebar PNG/JPEG/WebP/SVG/CSV | cancelable `xy:export` (host save hook), then `<a download>` on a Blob URL; framed charts also offer an in-chart save dialog (image to save by hand, clipboard copy), `export_config(delivery=)` selects download/dialog; CSV = embedded f32-decoded rows, no density rows | Python `to_image()` from canonical data | `53_interaction.ts` `_deliverExport`; api/export.md §1.1; `tests/test_sandboxed_downloads.py`; #1124 |
 | Graph/geo/temporal | frozen offline exports | live sessions, layout, geo LOD, scrubbing | temporal-graph-frozen.md; geo-frozen-export.md |
 | Python callbacks | absent | required | api/interaction.md §3 |
 
@@ -83,8 +83,16 @@ showed Rust/WASM ticks (`data-xy-tick-state="rust-wasm"`) on line, density, and
 four-panel facet exports, opened from `file:` and inside the sandboxed iframe;
 without it the axes fail closed as before. Whether Claude's and ChatGPT's
 frames allow `wasm-unsafe-eval` is unverified. The document's own meta CSP only
-narrows the host's. Modebar downloads are inert where frames withhold download
-permission (#1124).
+narrows the host's. A frame without `allow-downloads` drops the modebar's
+download silently, and the page cannot detect this (api/export.md §1.1). So in
+any frame the chart also offers its save dialog: a `data:` image to save by
+hand, and clipboard copy through `execCommand` where the permissions policy
+blocks the async Clipboard API. Hosts with a save API cancel `xy:export` and
+take the Blob. `tests/test_sandboxed_downloads.py` covers all five formats in
+`<iframe sandbox="allow-scripts">`, through a host handler and through the
+dialog. The notebook `display="html"` iframe grants `allow-downloads` and
+`clipboard-write`. Whether Claude's or ChatGPT's frames permit `execCommand`
+copy or context-menu image saving is unverified.
 
 ## 5. Invariants
 
