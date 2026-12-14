@@ -27,7 +27,7 @@ import pytest
 
 import xyg
 from conftest import RENDER_CALLS
-from xyg.export import find_chromium
+from xyg.export import find_chromium, notebook_iframe
 
 FORMATS = ("png", "jpeg", "webp", "svg", "csv")
 EXTENSIONS = {"png": "png", "jpeg": "jpg", "webp": "webp", "svg": "svg", "csv": "csv"}
@@ -133,16 +133,16 @@ def _open(browser, path: Path):
 
 
 def _chart_frame(page, framed: bool):
+    trigger = "[data-xy-modebar-export-trigger]"
     if not framed:
-        page.wait_for_selector("[data-xy-modebar-export-trigger]", state="attached")
+        page.wait_for_selector(trigger, state="attached")
         return page
-    page.wait_for_function(
-        "() => { const f = document.getElementById('chart');"
-        " return f && f.contentWindow && f.contentWindow.frames !== undefined; }"
-    )
-    frame = page.frame_locator("#chart")
-    frame.locator("[data-xy-modebar-export-trigger]").wait_for(state="attached")
-    return next(f for f in page.frames if f != page.main_frame)
+    for _ in range(300):
+        for frame in page.frames:
+            if frame != page.main_frame and frame.locator(trigger).count():
+                return frame
+        page.wait_for_timeout(50)
+    raise AssertionError("no framed chart mounted its modebar")
 
 
 def _click_export(target, fmt: str) -> None:
@@ -376,6 +376,138 @@ def test_chart_exports_omit_the_fallback_chrome(browser, tmp_path: Path) -> None
         # The chrome stylesheet names the selectors; no element may carry them.
         assert 'data-xy-export-dialog="' not in svg
         assert 'data-xy-export-offer="' not in svg
+        assert errors == []
+    finally:
+        context.close()
+
+
+def _capture_view(document: str) -> str:
+    call = next(call for call in RENDER_CALLS if call in document)
+    return document.replace(call, "window.__xygView = " + call, 1)
+
+
+def test_notebook_frame_declares_downloads_and_shows_no_notice(browser, tmp_path: Path) -> None:
+    # The real display="html" wrapper: allow-downloads plus the declaration.
+    frame_html = notebook_iframe(_chart(), width=720, height=420)
+    assert 'sandbox="allow-scripts allow-downloads"' in frame_html
+    assert "xyg-frame-downloads" in frame_html
+    path = tmp_path / "notebook.html"
+    path.write_text(f"<!doctype html><html><body>{frame_html}</body></html>", encoding="utf-8")
+    context, page, errors, _console, _downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        for fmt in ("png", "csv"):
+            with page.expect_download() as info:
+                _click_export(frame, fmt)
+            assert info.value.suggested_filename == f"sales.{EXTENSIONS[fmt]}"
+            assert info.value.failure() is None
+            page.wait_for_timeout(200)
+            assert frame.locator("[data-xy-export-offer],[data-xy-export-dialog]").count() == 0
+        assert errors == []
+    finally:
+        context.close()
+
+
+def test_declaration_only_vouches_for_a_direct_child_of_the_top_page(
+    browser, tmp_path: Path
+) -> None:
+    # A notebook output nested in another frame (VS Code, Colab) cannot vouch
+    # for its ancestors, so the notice stays.
+    inner = notebook_iframe(_chart(), width=720, height=420)
+    middle = f"<!doctype html><html><body>{inner}</body></html>"
+    path = tmp_path / "nested.html"
+    path.write_text(
+        "<!doctype html><html><body><iframe width=760 height=460 "
+        f'srcdoc="{html.escape(middle, quote=True)}"></iframe></body></html>',
+        encoding="utf-8",
+    )
+    context, page, errors, _console, _downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        _click_export(frame, "csv")
+        frame.locator('[data-xy-export-offer="csv"]').wait_for(state="visible")
+        assert errors == []
+    finally:
+        context.close()
+
+
+def test_notice_pauses_for_pointer_and_focus_and_closes_on_escape(browser, tmp_path: Path) -> None:
+    path = _framed_page(tmp_path, _capture_view(_chart()), sandbox="allow-scripts")
+    context, page, errors, _console, _downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        _click_export(frame, "csv")
+        offer = frame.locator('[data-xy-export-offer="csv"]')
+        offer.wait_for(state="visible")
+        timer = "() => window.__xygView._exportOfferTimer !== null"
+        assert frame.evaluate(timer)
+        offer.hover()
+        assert not frame.evaluate(timer), "hovering the notice must pause its timer"
+        frame.locator('canvas[data-xy-slot="canvas"]').first.hover()
+        assert frame.evaluate(timer), "leaving the notice must restart its timer"
+        offer.locator("[data-xy-export-offer-open]").focus()
+        assert not frame.evaluate(timer), "keyboard focus must pause the timer"
+        page.keyboard.press("Escape")
+        assert offer.count() == 0
+        # Focus returns to the export trigger, not <body>.
+        assert frame.evaluate(
+            "() => document.activeElement.hasAttribute('data-xy-modebar-export-trigger')"
+        )
+        assert errors == []
+    finally:
+        context.close()
+
+
+def test_preview_failures_are_reported_in_the_dialog(browser, tmp_path: Path) -> None:
+    path = _framed_page(tmp_path, _capture_view(_chart()), sandbox="allow-scripts")
+    context, page, errors, _console, _downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        frame.evaluate(
+            "() => window.__xygView._openExportDialog('png',"
+            " new Blob(['not a png'], {type: 'image/png'}), 'broken.png')"
+        )
+        frame.locator('[data-xy-export-status="preview-failed"]').wait_for(state="visible")
+        frame.evaluate(
+            "() => window.__xygView._openExportDialog('png',"
+            " new Blob([new Uint8Array(33 * 1024 * 1024)], {type: 'image/png'}), 'huge.png')"
+        )
+        status = frame.locator('[data-xy-export-status="preview-too-large"]')
+        status.wait_for(state="visible")
+        assert "too large to preview" in status.inner_text()
+        assert frame.locator("[data-xy-export-preview]").count() == 0
+        assert errors == []
+    finally:
+        context.close()
+
+
+def test_export_resolving_after_destroy_adds_nothing(browser, tmp_path: Path) -> None:
+    path = _framed_page(
+        tmp_path,
+        _capture_view(_inject(_chart(), _RECORDER % {"cancel": "false"})),
+        sandbox="allow-scripts",
+    )
+    context, page, errors, _console, downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        result = frame.evaluate(
+            """async () => {
+              const view = window.__xygView;
+              const root = view.root;
+              const pending = view._exportRaster("png");
+              view.destroy();
+              await pending;
+              return {
+                chrome: root.querySelectorAll("[data-xy-export-offer],[data-xy-export-dialog]").length,
+                timer: view._exportOfferTimer || null,
+                events: window.__xyExports.length,
+                direct: view._deliverExport("csv", new Blob(["x"]), "late.csv"),
+              };
+            }"""
+        )
+        assert result == {"chrome": 0, "timer": None, "events": 0, "direct": "destroyed"}
+        page.wait_for_timeout(300)
+        assert downloads == []
         assert errors == []
     finally:
         context.close()

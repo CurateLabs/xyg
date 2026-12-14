@@ -159,6 +159,21 @@ try {
   await frame.waitForTimeout(300);
   assert.ok(await paint(frame) > 5);
   assert.equal(await streamlit.locator('iframe').count(), 1);
+  // Streamlit's component iframe grants downloads and the example declares it
+  // (xyg-frame-downloads meta), so the modebar download lands with no
+  // "may block downloads" notice (spec/api/export.md §1.1).
+  const sandbox = await streamlit.locator('iframe').getAttribute('sandbox');
+  assert.ok((sandbox || '').split(/\s+/).includes('allow-downloads'), `Streamlit iframe sandbox: ${sandbox}`);
+  await frame.locator('canvas[data-xy-slot="canvas"]').first().hover();
+  await frame.locator('[data-xy-modebar-export-trigger]').click({ force: true });
+  const [modebarDownload] = await Promise.all([
+    streamlit.waitForEvent('download'),
+    frame.locator('[data-xy-modebar-export-item="csv"]').click({ force: true }),
+  ]);
+  assert.equal(await modebarDownload.failure(), null);
+  assert.ok(modebarDownload.suggestedFilename().endsWith('.csv'));
+  await frame.waitForTimeout(300);
+  assert.equal(await frame.locator('[data-xy-export-offer],[data-xy-export-dialog]').count(), 0);
   const downloads = {};
   for (const format of ['svg', 'png']) {
     const [download] = await Promise.all([
@@ -202,7 +217,8 @@ try {
   await streamlit.screenshot({ path: 'consumer-apps-smoke/streamlit.png' });
   assert.deepEqual(streamlitErrors, []);
   report.hosts.streamlit = { coloredPixels: before, rerun: true, singleIframe: true,
-    exportControls: true, downloads, pythonSelectionCallbacks: false, errors: streamlitErrors };
+    exportControls: true, downloads, modebarDownload: { sandbox, filename: modebarDownload.suggestedFilename(), notice: false },
+    pythonSelectionCallbacks: false, errors: streamlitErrors };
   report.hosts.streamlit.graphforge = await qualifyStreamlitGraphForge(browser,
     values['streamlit-url'], 'consumer-apps-smoke', paint);
   for (const file of ['target/release/libxyg_core.so', 'packages/xy-client/dist/index.js',

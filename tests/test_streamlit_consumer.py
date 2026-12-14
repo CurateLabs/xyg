@@ -114,6 +114,11 @@ def test_streamlit_rerun_changes_chart_without_adapter() -> None:
     assert not app.exception
     assert app.caption[1].value == "scatter · 8 rows"
     assert len(app.get("iframe")) == 1
+    # The example declares that Streamlit's component iframe grants downloads,
+    # so the modebar skips its "may block downloads" notice (export.md §1.1).
+    assert '<meta name="xyg-frame-downloads" content="allowed">' in (
+        app.get("iframe")[0].proto.srcdoc
+    )
     app.selectbox[0].select("line").run()
     app.select_slider[0].set_value(16).run()
     assert not app.exception

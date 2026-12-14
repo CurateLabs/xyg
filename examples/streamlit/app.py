@@ -64,6 +64,9 @@ def build_chart(kind: str, count: int = 8) -> xyg.Chart:
     return xyg.chart(mark, title=f"{kind} · {count} rows", width=720, height=360)
 
 
+FRAME_DOWNLOADS = '<meta name="xyg-frame-downloads" content="allowed">'
+
+
 def main() -> None:
     st.set_page_config(page_title="XYG · Streamlit")
     st.title("XYG in Streamlit")
@@ -76,7 +79,13 @@ def main() -> None:
     )
     chart = build_chart(kind, count)
     st.caption(kind if kind in GRAPHFORGE_KINDS else f"{kind} · {count} rows")
-    components.html(chart.to_html(), height=400, scrolling=False)
+    # Streamlit's component iframe grants `allow-downloads` and is a direct
+    # child of the app page, so declare it: the modebar then downloads without
+    # its "this viewer may block downloads" notice (spec/api/export.md §1.1).
+    html = chart.to_html().replace(
+        '<meta charset="utf-8">', '<meta charset="utf-8">' + FRAME_DOWNLOADS, 1
+    )
+    components.html(html, height=400, scrolling=False)
     svg, png = chart.to_svg(), chart.to_png()
     if kind in GRAPHFORGE_KINDS:
         with st.expander("Static exports"):
