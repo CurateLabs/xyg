@@ -88,8 +88,17 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    - A frame's download policy is unknown unless the frame's builder vouches
      for it. A host that creates the iframe with `allow-downloads` adds
      `<meta name="xyg-frame-downloads" content="allowed">` to the document,
-     with `xyg.export.declare_frame_downloads(html)` (idempotent; reached
-     through the module and not re-exported from `xyg`, like `to_image`).
+     with `xyg.export.declare_frame_downloads(html)`. The helper is reached
+     through the module and not re-exported from `xyg`, like `to_image`. It
+     searches only the head (the text before `</head>` or `<body>`),
+     case-insensitively. It inserts the meta after the charset `<meta>`,
+     else after the `<head ...>` start tag, else after the doctype, so the
+     doctype stays first and the page never enters quirks mode. A document
+     with none of the three (already doctype-less) gets the meta prepended.
+     If the head already has any `name="xyg-frame-downloads"` meta, whatever
+     its `content`, the document is returned unchanged, so the author's
+     declaration wins and a second call changes nothing. The client accepts
+     only `content="allowed"`.
      The client honors that only when the frame's parent is the top-level
      page (`window.parent === window.top`), because a frame cannot vouch for
      its ancestors. The notebook `display="html"` iframe (`notebook_iframe`)
@@ -109,8 +118,11 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    `ClipboardItem` exists; JPEG and WebP get none. CSV also shows a
    read-only text area. The instruction line names only what is on screen:
    "right-click or long-press the image" while a preview shows, and "copy
-   it below" only when a Copy button exists. An image with neither says the
-   viewer offers no other way to save it. Copy tries
+   it below" only when a Copy button exists. An image with neither points
+   at the menu formats the dialog can copy (SVG, CSV, and PNG where
+   `ClipboardItem` exists, other than the current format), "or use the
+   Python exporter", or only at the Python exporter when the menu has none.
+   Copy tries
    `navigator.clipboard` and, for text, falls back to `execCommand("copy")`
    on the selected text area, because a sandboxed frame's permissions policy
    usually blocks the async Clipboard API. The status line says "Copied" only
@@ -119,7 +131,7 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    clipboard failure. Otherwise it says the viewer blocked clipboard access
    and reveals and selects the text for a manual copy. Escape or the close
    button dismisses it and returns focus to the export trigger, or to the
-   plot or chart root if the trigger cannot take focus. Under
+   plot canvas (which is focusable) if the trigger cannot take focus. Under
    `@media (pointer:coarse)`, notice and dialog buttons are at least 44 px
    square. Neither element is serialized into SVG/PNG
    exports, and `destroy()` removes both.
