@@ -209,7 +209,12 @@ gains the `ticks.resolve`/`ticks.cancel` lane with the module worker's
 in-flight request per chart rather than 8 per Worker. One inline tick Worker is
 shared by every chart in the document, so a facet grid compiles the module
 once: each attachment borrows a counted share, the last release disposes it,
-and a Worker that fails initialization is disposed and not reused. `to_html()` embeds the artifact whenever `wasm_ticks` is not hosted, and
+and a Worker that fails initialization, or reports `XYG_WASM_TRAP`,
+`XYG_WASM_NOT_READY`, or `XYG_WASM_DISPOSED` afterwards, is disposed and not
+lent again. The share is managed in the standalone entry point; the public
+`attachWasmTicks` options are unchanged. Inline tick requests wait while a
+density aggregate on the same Worker holds the staging arena between
+checkpoints; density currently runs on its own Workers, so this does not occur. `to_html()` embeds the artifact whenever `wasm_ticks` is not hosted, and
 `FacetGrid.to_html()` always embeds it; the notebook `display="html"` srcdoc
 iframe inherits this. A document without the artifact (a source checkout with
 no wasm32 build) or a host CSP without `wasm-unsafe-eval` keeps failing closed.

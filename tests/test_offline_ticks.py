@@ -243,3 +243,50 @@ def test_shared_tick_worker_is_released_when_the_last_chart_is_destroyed(
     assert result["before"] == {"workers": 1, "live": 1}
     assert result["live"] == 0
     assert result["urls"] == 0
+
+
+# The inner document reports its tick state to the notebook page, which cannot
+# read the opaque-origin sandboxed iframe directly.
+_INNER_REPORT = """<script>
+(async () => {
+  const deadline = Date.now() + 6000;
+  let state = null;
+  while (Date.now() < deadline) {
+    state = document.querySelector("[data-xy-tick-state]")?.dataset.xyTickState ?? null;
+    if (state === "rust-wasm") break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  parent.postMessage({ xygTickState: state }, "*");
+})();
+</script>
+"""
+
+_OUTER_PROBE = """<script>
+window.addEventListener("message", (event) => {
+  if (!event.data || !("xygTickState" in event.data)) return;
+  document.body.setAttribute("data-xy-offline-ticks", JSON.stringify({ state: event.data.xygTickState }));
+});
+</script>
+"""
+
+
+@requires_inline_wasm
+def test_notebook_html_iframe_paints_rust_ticks(tmp_path: Path) -> None:
+    # display="html" wraps the export in <iframe sandbox="allow-scripts" srcdoc>:
+    # an opaque origin that must still start the inline Blob Worker.
+    chromium = find_chromium()
+    if chromium is None:
+        pytest.skip("Chromium unavailable")
+    inner = _line_chart().to_html().replace("</body>", _INNER_REPORT + "</body>", 1)
+    frame = export.notebook_iframe(inner, width=560, height=380)
+    assert 'sandbox="allow-scripts"' in frame
+    page = f"<!doctype html><html><head></head><body>{_OUTER_PROBE}{frame}</body></html>"
+    result = run_browser_probe(
+        chromium,
+        page,
+        tmp_path / "notebook_iframe_ticks.html",
+        "data-xy-offline-ticks",
+        label="notebook iframe tick probe",
+        hosted=True,
+    )
+    assert result == {"state": "rust-wasm"}

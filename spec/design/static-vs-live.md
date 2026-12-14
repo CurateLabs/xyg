@@ -62,7 +62,9 @@ classic worker). Data travels as base64 (+33%). Measured on 2026-12-14 (Linux
 x86_64, release core and WASM, default themes, seed 7) after #1123: 500-point
 line 3,414,168 B; 200k-point scatter 5,542,268 B; 2M-point density 3,760,477 B.
 Before #1123 only density documents carried the worker (line 876,025 B,
-scatter 3,004,125 B). Shrinking the module, or a tick-only module, is the
+scatter 3,004,125 B). The notebook `display="html"` output grows the same way:
+the 500-point line's `srcdoc` iframe is 3,449,777 B, against 911,411 B with
+hosted `wasm_ticks`, and a saved `.ipynb` carries that per chart output. Shrinking the module, or a tick-only module, is the
 follow-up that recovers this cost.
 Reproduce with `uv run python` on the script in §6. `EMBED_WARN_BYTES` (64 MiB) triggers a `RuntimeWarning`; the dossier
 §29 aggregate-only embed is not built.
