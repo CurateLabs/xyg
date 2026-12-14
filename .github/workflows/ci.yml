@@ -270,7 +270,7 @@ jobs:
         timeout-minutes: 10
         run: |
           npm ci
-          # groundbox's Ubuntu 24.04 image carries the supported runner-image browser libraries.
+          # groundbox's Ubuntu 24.04 image is expected to carry the runner-image browser libraries.
           # Do not invoke Playwright's apt-based --with-deps path: a stalled
           # Azure Ubuntu mirror can otherwise hang this job indefinitely.
           npx playwright install chromium
@@ -744,7 +744,7 @@ jobs:
       - name: Install Chromium
         timeout-minutes: 10
         run: |
-          # groundbox's Ubuntu 24.04 image carries the supported runner-image browser libraries.
+          # groundbox's Ubuntu 24.04 image is expected to carry the runner-image browser libraries.
           # Keep Chromium artifact installation cached and browser-specific.
           npx playwright install chromium
       - name: Selected frozen geographic native/WASM conformance

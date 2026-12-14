@@ -3519,7 +3519,9 @@ def test_release_workflow_rejects_missing_native_wheel_verifier(tmp_path: Path) 
     path = tmp_path / "publish.yaml"
     path.write_text(
         workflow.replace(
-            '          python scripts/verify_wheel.py "$whl" --expect-native --require-wasm\n', ""
+            '          uv run --no-project python scripts/verify_wheel.py "$whl" '
+            "--expect-native --require-wasm\n",
+            "",
         ),
         encoding="utf-8",
     )
@@ -4280,6 +4282,13 @@ _RELEASE_VERIFY = (
     "      - name: Verify packaged WASM assets (missing or stale fails here)\n"
     "        run: python scripts/verify_wasm_assets.py\n"
 )
+# The macOS/Windows wheel matrix has no system ``python`` guarantee; it runs the
+# verifier through the uv-provisioned interpreter instead.
+_RELEASE_VERIFY_UV = _RELEASE_VERIFY.replace("run: python ", "run: uv run --no-project python ")
+
+
+def _release_verify_step(job: str) -> str:
+    return _RELEASE_VERIFY_UV if job == "wheels" else _RELEASE_VERIFY
 
 
 def _release_errors(tmp_path: Path, workflow: str) -> list[str]:
@@ -4313,11 +4322,13 @@ def test_release_workflow_requires_wasm_consumers_to_need_the_producer(
 
 
 @pytest.mark.parametrize("job", _RELEASE_WASM_CONSUMERS)
-@pytest.mark.parametrize("step", [_RELEASE_FETCH, _RELEASE_VERIFY])
+@pytest.mark.parametrize("step", [_RELEASE_FETCH, "verify"])
 def test_release_workflow_requires_wasm_consumers_to_download_and_verify(
     tmp_path: Path, job: str, step: str
 ) -> None:
     workflow = Path(".github/workflows/publish.yaml").read_text(encoding="utf-8")
+    if step == "verify":
+        step = _release_verify_step(job)
     errors = _release_errors(tmp_path, _mutate_release_job(workflow, job, step, ""))
     assert any(f"WASM consumer {job!r} must download then verify" in e for e in errors)
 

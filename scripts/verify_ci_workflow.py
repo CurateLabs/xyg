@@ -3074,7 +3074,7 @@ def validate_codspeed_workflow(path: Path = DEFAULT_CODSPEED_WORKFLOW) -> list[s
     detect = jobs.get("detect", "")
     detect_runners, detect_runner_unsafe = _direct_yaml_key_values(detect, "runs-on", indent=4)
     if detect_runner_unsafe or detect_runners != ["groundbox-4vcpu-ubuntu-2404"]:
-        errors.append("CodSpeed detection must run on the free groundbox-4vcpu-ubuntu-2404 runner")
+        errors.append("CodSpeed detection must run on the groundbox-4vcpu-ubuntu-2404 runner")
     detect_permissions = _unique_mapping_block(detect, "permissions", indent=4) or ""
     detect_permission_pairs = [
         (key, value.strip())
@@ -4485,7 +4485,7 @@ def validate_all_workflows(
 def validate_workflow_hosting_policy(
     workflows_dir: Path = DEFAULT_WORKFLOWS_DIR,
 ) -> list[str]:
-    """Keep workflows on pinned free runners and browser installs off apt mirrors."""
+    """Keep workflows on pinned groundbox runners and browser installs off apt mirrors."""
     errors: list[str] = []
     for path in sorted((*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml"))):
         try:
@@ -4608,8 +4608,8 @@ def validate_workflow_hosting_policy(
             code = line.split("#", 1)[0]
             if re.search(
                 r"(?:^|[\s,{\[\"'])"
-                r"(?:ubuntu-latest|ubuntu-\d+\.\d+(?:-arm)?|windows-latest|windows-\d+"
-                r"|macos-latest|macos-\d+(?:-[a-z]+)?)"
+                r"(?:ubuntu-latest|ubuntu-slim|ubuntu-\d+\.\d+(?:-arm)?|windows-latest"
+                r"|windows-\d+(?:-[a-z0-9]+)*|macos-latest|macos-\d+(?:-[a-z]+)?)"
                 r"(?=$|[\s,}\]\"'])",
                 code,
             ):

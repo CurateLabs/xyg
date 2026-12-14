@@ -103,7 +103,7 @@ jobs:
           name: wasm-assets
           path: .
       - name: Verify packaged WASM assets (missing or stale fails here)
-        run: python scripts/verify_wasm_assets.py
+        run: uv run --no-project python scripts/verify_wasm_assets.py
       - name: Cross-compile the native core (zig)
         if: matrix.zig
         env:
@@ -135,7 +135,7 @@ jobs:
         shell: bash
         run: |
           whl=$(ls dist/*.whl)
-          python scripts/verify_wheel.py "$whl" --expect-native --require-wasm
+          uv run --no-project python scripts/verify_wheel.py "$whl" --expect-native --require-wasm
       - name: Install-size budget (<= 15 MB)
         shell: bash
         run: |

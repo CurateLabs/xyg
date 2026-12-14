@@ -207,8 +207,11 @@ integrations are owned or explicitly controlled by CurateLabs:
 
 Playwright browser artifacts are cached with `actions/cache`. Chromium-only install
 steps have a ten-minute bound and the three-engine install has a fifteen-minute
-bound; none invokes Playwright's coupled `--with-deps` path. groundbox's
-Ubuntu 24.04 image carries the Chromium and Firefox runner libraries. The three-engine job installs
+bound; none invokes Playwright's coupled `--with-deps` path. The groundbox
+Ubuntu 24.04 image is expected to carry the Chromium and Firefox runner
+libraries, xvfb, and a Docker daemon like GitHub's 24.04 image; groundbox does
+not publish an image manifest, so the first green `ci.yml`/`binder.yml` run on
+groundbox is the evidence. The three-engine job installs
 only WebKit's additional runtime libraries in a separate twenty-minute-bounded
 step. Two runner behaviors are handled there:
 
