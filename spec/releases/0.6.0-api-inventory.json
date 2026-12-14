@@ -1220,7 +1220,7 @@
  "releaseLine":"0.6.0",
  "schema":"xyg.release-api-inventory/v1",
  "sourceProvenance":{
-  "baseCommit":"47a6a54cf67bf585c43292f95095c71e173683b0",
+  "baseCommit":"4bacc2f582be1508051093e4e17d161c367ad992",
   "meaning":"generation-time working-tree bytes; source hashes may differ after body-only edits"
  },
  "sourceSha256":{
@@ -1261,7 +1261,7 @@
   "js/src/50_chartview.ts":"7ea459a70c99e526d4ef59442d26ba096bc6c3d7062258ea4c151c8fb69c099c",
   "js/src/51_annotations.ts":"d916c1e2995d7ef7c90180434754ca264aac433b1114aab43fc17aa9b18a3c63",
   "js/src/52_tooltip.ts":"0f6bbeb96091fb91f5a8bc977b64246048923e88a7d44eb588e2f9b21af3090a",
-  "js/src/53_interaction.ts":"75ac7a4a08c7ded311616a8dc30c7aa30b61ef43fe6b46dd7e0c196754ac52ff",
+  "js/src/53_interaction.ts":"258ba1d0a922e6baf6499fc748a762c7795834dc930372d6adf0b71e282a66c5",
   "js/src/54_kernel.ts":"e751adada2eb75469a2f2a1b757d3196be401408a56e7410cb9d6f2f8fef29a2",
   "js/src/55_marks.ts":"10763eefbe04de0fb7f1dd2a325a251054fb45c66b64fe3eac6861e36ab55919",
   "js/src/56_animation.ts":"38d04a4b8b28b52f2fbb282fc901aa5db1d568a7033ed60857f2f3397a6592d2",
@@ -1401,7 +1401,7 @@
   "python/xyg/columns.py":"f0bb38c6c667673d5f8b5abc3b67581f42446d71296b2b86a630f032c42749d3",
   "python/xyg/components.py":"fda3d20967c2cf0a5a7835f38ce7ae7355bd71c91aacefe37708b87aae716243",
   "python/xyg/dom.py":"d61fad1e0dda33895874741b6af8ac6519ecce1820c4ee8260e87f2718b8bc3b",
-  "python/xyg/export.py":"710f4fa555d35ba8f5efe7ecb8fec9069581f386765a97767b1511b8259ef931",
+  "python/xyg/export.py":"73a7d7f4b54d4407f9679ac08d59d3e5910a34b2227bdc2a859c977bb4b2fdb2",
   "python/xyg/graph_layout.py":"da2625172ef34cf09a3b87ca98083096957e2111d97f6eb78310736d003a4577",
   "python/xyg/plugins.py":"69f0b82ff7e5ad78e4b8a0fe5e5b28c9c90a02d137496209d10e259fb3e34b69",
   "python/xyg/py.typed":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -1426,7 +1426,7 @@
   "spec/abi/xyg.h":"1ca38fe8bae57d7bc8ffcd2fe84fc43155ebde87e22a66e8330cfc721a56bc4f",
   "spec/api/api-examples.md":"69f7155b8adcabc3a5be15cb0b66c45e1a062703a40dd58cbcc02643365158b3",
   "spec/api/browser-wasm.md":"f227409f52eee0ff1d582755adab09a1ed8ac7a9245bb267635ba6a9357fee45",
-  "spec/api/export.md":"29c1a9d2659bcf2f8a0e1ae926dfa78c6bdb0266f923c5bc441f8969de885149",
+  "spec/api/export.md":"846d89014387f1cf31e5eb1e329bfc998c87fc5b7d03e0f5041f77890bd279ab",
   "spec/design/browser-wasm.md":"a285fcff8af6057284c14ef74785229ca15887d7c087755145937afc5b5e8699",
   "spec/design/composition-api.md":"d9a53f0669a9b62ff160e7d65ab424ba782847b10413e2bed20e12a60acc3d19",
   "spec/design/host-parity.md":"8d7912ae9114a40a7dae75a9bcf119b7e4236adb378edb5943807002db7b9711",

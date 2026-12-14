@@ -550,7 +550,7 @@ def test_dialog_note_promises_only_what_the_dialog_offers(browser, tmp_path: Pat
         assert "right-click" not in note.inner_text()
         # It points at menu formats the dialog can copy, never at the host.
         text = note.inner_text()
-        assert "from the menu, or use the Python exporter" in text
+        assert "from the menu, or export from the host application" in text
         assert "SVG or CSV" in text
         assert "JPEG" not in text
         assert "viewer" not in text

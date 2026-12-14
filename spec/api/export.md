@@ -120,8 +120,9 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    "right-click or long-press the image" while a preview shows, and "copy
    it below" only when a Copy button exists. An image with neither points
    at the menu formats the dialog can copy (SVG, CSV, and PNG where
-   `ClipboardItem` exists, other than the current format), "or use the
-   Python exporter", or only at the Python exporter when the menu has none.
+   `ClipboardItem` exists, other than the current format), "or export from
+   the host application" (Python, Node or the embedding app), or only at the
+   host application when the menu has none.
    Copy tries
    `navigator.clipboard` and, for text, falls back to `execCommand("copy")`
    on the selected text area, because a sandboxed frame's permissions policy

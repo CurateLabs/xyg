@@ -91,3 +91,13 @@ def test_notebook_iframe_embeds_the_declaration_once() -> None:
     frame = notebook_iframe(declare_frame_downloads(_real_document()), width=600, height=400)
     # The client bundle also names the meta in its selector; count the tag.
     assert frame.count(html.escape(META, quote=True)) == 1
+
+
+def test_a_data_name_attribute_is_not_a_declaration() -> None:
+    document = (
+        '<!DOCTYPE html><html><head><meta charset="utf-8">'
+        '<meta data-name="xyg-frame-downloads" content="allowed"></head><body></body></html>'
+    )
+    out = declare_frame_downloads(document)
+    assert out != document
+    assert '<meta name="xyg-frame-downloads" content="allowed">' in out

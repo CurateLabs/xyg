@@ -572,7 +572,7 @@ def _notebook_dimension(value: object, fallback: int) -> tuple[str, bool]:
 
 _FRAME_DOWNLOADS_META = '<meta name="xyg-frame-downloads" content="allowed">'
 _FRAME_DOWNLOADS_EXISTING_RE = _re.compile(
-    r"<meta\b[^>]*\bname\s*=\s*[\"']?xyg-frame-downloads(?:[\"'\s/>])", _re.IGNORECASE
+    r"<meta\b[^>]*(?<![\w-])name\s*=\s*[\"']?xyg-frame-downloads(?:[\"'\s/>])", _re.IGNORECASE
 )
 _CHARSET_META_RE = _re.compile(r"<meta\b[^>]*\bcharset\s*=[^>]*>", _re.IGNORECASE)
 _HEAD_START_RE = _re.compile(r"<head\b[^>]*>", _re.IGNORECASE)

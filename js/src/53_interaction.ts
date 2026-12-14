@@ -2661,8 +2661,8 @@ Object.assign(ChartView.prototype, {
           ? `${others.slice(0, -1).join(", ")} or ${others[others.length - 1]}`
           : others[0];
         note.textContent = list
-          ? `If no file was downloaded, export as ${list} from the menu, or use the Python exporter.`
-          : "If no file was downloaded, use the Python exporter instead.";
+          ? `If no file was downloaded, export as ${list} from the menu, or export from the host application.`
+          : "If no file was downloaded, export from the host application instead.";
       }
     };
     describe();
@@ -2683,7 +2683,7 @@ Object.assign(ChartView.prototype, {
         describe();
         report("preview-too-large",
           `This image (${Math.ceil(blob.size / 1048576)} MB) is too large to preview here. `
-          + "Lower the export scale, or use the Python exporter.");
+          + "Lower the export scale, or export from the host application.");
       } else {
         const preview = document.createElement("img");
         preview.dataset.xyExportPreview = "";
