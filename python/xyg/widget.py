@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import functools
+import gzip
 import hashlib
 import json
 import math
@@ -19,8 +20,9 @@ import re
 import struct
 import threading
 import time
+import zlib
 from concurrent.futures import Future
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import anywidget
 import traitlets
@@ -39,18 +41,19 @@ __all__ = ["FigureWidget", "Selection", "bundled_js"]
 
 
 # The generated inline Rust/WASM artifact (`js/package-wasm.mjs`) is one line:
-# a checked digest, the optimized module as base64, and the classic Blob
-# worker source. The widget ships the decoded module bytes, not this script.
+# the uncompressed module's digest and length, its gzip bytes as base64
+# (#1131), and the classic Blob worker source. The widget ships the gzip
+# bytes, not this script.
 _INLINE_WASM_ARTIFACT = re.compile(
-    r'globalThis\.__xygInlineWasm=\{sha256:("[0-9a-f]{64}"),base64:("[A-Za-z0-9+/=]+"),'
-    r'classicWorkerSource:(".*")\};\s*\Z',
+    r'globalThis\.__xygInlineWasm=\{sha256:("[0-9a-f]{64}"),bytes:([1-9][0-9]*),encoding:"gzip",'
+    r'base64:("[A-Za-z0-9+/=]+"),classicWorkerSource:(".*")\};\s*\Z',
     re.S,
 )
 _INLINE_WASM_REQUEST = "xyg_inline_wasm_request"
 _INLINE_WASM_REPLY = "xyg_inline_wasm"
 
 
-# The kernel serves the ~1.9 MB module at most once per page per this many
+# The kernel serves the ~0.79 MB gzip module at most once per page per this many
 # seconds, across all widgets. The browser names its page with a random nonce
 # (`page`), so a busy kernel answering N queued requests from one page sends
 # the module once and throttled replies (`retry_after`) to the rest, while a
@@ -68,17 +71,27 @@ _inline_wasm_served: dict[str, float] = {}
 _inline_wasm_lock = threading.Lock()
 
 
+class _InlineWasmArtifact(NamedTuple):
+    digest: str  # artifact digest: module digest + worker source
+    gzip: bytes  # the gzip-compressed module, exactly as embedded
+    module_sha256: str  # SHA-256 of the uncompressed module
+    module_bytes: int  # length of the uncompressed module
+    worker: str  # classic Blob worker source
+
+
 @functools.lru_cache(maxsize=1)
-def _inline_wasm_artifact() -> "tuple[str, bytes, str] | None":
-    """(artifact digest, module bytes, classic worker source), or None.
+def _inline_wasm_artifact() -> _InlineWasmArtifact | None:
+    """The verified inline tick artifact, or None.
 
     #1123: the comm-backed widget resolves Rust/WASM ticks through the same
     embedded inline worker as a self-contained export. The artifact digest
     covers the module digest and the worker source, so two XYG builds that
-    share a module but not a worker never share a browser cache entry. A source
-    checkout without the wasm32 artifact, or a malformed artifact or one whose
-    bytes do not match its digest, yields None and the widget keeps failing
-    closed for ticks.
+    share a module but not a worker never share a browser cache entry. #1131:
+    the module is embedded gzip-compressed; it is inflated once here (cached)
+    and must match the header's length and SHA-256 before it is ever served.
+    A source checkout without the wasm32 artifact, a malformed or older-format
+    artifact, or one whose bytes do not match its header yields None and the
+    widget keeps failing closed for ticks.
     """
     from .export import _bundled_js
 
@@ -91,24 +104,33 @@ def _inline_wasm_artifact() -> "tuple[str, bytes, str] | None":
     if match is None:
         return None
     try:
-        digest, encoded, worker = (json.loads(group) for group in match.groups())
-        module = base64.b64decode(encoded, validate=True)
-    except ValueError:  # JSONDecodeError and binascii.Error
+        digest = json.loads(match.group(1))
+        length = int(match.group(2))
+        encoded = json.loads(match.group(3))
+        worker = json.loads(match.group(4))
+        compressed = base64.b64decode(encoded, validate=True)
+        module = gzip.decompress(compressed)
+    except (ValueError, OSError, EOFError, zlib.error):  # JSON, base64, gzip
         return None
-    if not isinstance(worker, str) or not worker or hashlib.sha256(module).hexdigest() != digest:
+    if (
+        not isinstance(worker, str)
+        or not worker
+        or len(module) != length
+        or hashlib.sha256(module).hexdigest() != digest
+    ):
         return None
     artifact = hashlib.sha256(
         b"xyg-inline-wasm\0" + digest.encode() + b"\0" + worker.encode("utf-8")
     ).hexdigest()
-    return artifact, module, worker
+    return _InlineWasmArtifact(artifact, compressed, digest, length, worker)
 
 
 def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     """Answer one tick-artifact request; True when `content` was one.
 
     The browser asks once per page (keyed by artifact digest, shared by every
-    widget model there), so the ~1.9 MB module crosses the comm as one raw
-    binary frame on first use instead of riding every widget's synced state.
+    widget model there), so the ~0.79 MB gzip module crosses the comm as one
+    raw binary frame on first use instead of riding every widget's synced state.
     Repeat requests from one page (any widget) within
     `_INLINE_WASM_RESERVE_SECONDS` get a module-less throttled reply with
     `retry_after` seconds.
@@ -116,7 +138,7 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     if not isinstance(content, dict) or content.get("type") != _INLINE_WASM_REQUEST:
         return False
     artifact = _inline_wasm_artifact()
-    if artifact is None or content.get("sha256") != artifact[0]:
+    if artifact is None or content.get("sha256") != artifact.digest:
         widget.send({"type": _INLINE_WASM_REPLY, "sha256": None})
         return True
     page = content.get("page")
@@ -141,17 +163,25 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
         widget.send(
             {
                 "type": _INLINE_WASM_REPLY,
-                "sha256": artifact[0],
+                "sha256": artifact.digest,
                 "throttled": True,
                 "retry_after": max(0.001, round(_INLINE_WASM_RESERVE_SECONDS - (now - served), 3)),
             }
         )
         return True
-    digest, module, worker = artifact
     try:
+        # One binary buffer: the gzip bytes. The worker inflates them and
+        # checks `bytes`/`module_sha256` exactly as for the embedded artifact.
         widget.send(
-            {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},
-            buffers=[memoryview(module)],
+            {
+                "type": _INLINE_WASM_REPLY,
+                "sha256": artifact.digest,
+                "encoding": "gzip",
+                "bytes": artifact.module_bytes,
+                "module_sha256": artifact.module_sha256,
+                "worker": artifact.worker,
+            },
+            buffers=[memoryview(artifact.gzip)],
         )
     except BaseException:
         # A failed send releases its reservation so the page stays retryable.
@@ -234,7 +264,7 @@ class FigureWidget(anywidget.AnyWidget):
             inline_digest = ""
         else:
             artifact = _inline_wasm_artifact()
-            inline_digest = artifact[0] if artifact is not None else ""
+            inline_digest = artifact.digest if artifact is not None else ""
         super().__init__(spec=spec, buffers=bufs, _inline_wasm=inline_digest, **kwargs)
         self.on_msg(self._on_custom_msg)
         source = getattr(figure, "_chunked_live", None)

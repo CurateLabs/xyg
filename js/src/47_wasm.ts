@@ -27,11 +27,17 @@ export interface XygWasmWorkerOptions {
   evidenceCapability?: string;
 }
 
-/** Checked bytes plus a generated classic Worker IIFE for a file: export.
- * A self-contained document embeds the module as `base64`; the notebook
- * widget receives the same module as raw `bytes` over its binary comm. */
+/**
+ * Inline Rust/WASM artifact for the classic Blob Worker (#1131): the
+ * gzip-compressed optimized module plus a classic Worker IIFE. A
+ * self-contained document embeds the gzip bytes as `base64`
+ * (`xyg-wasm-inline.js`); the notebook widget receives the same gzip bytes as
+ * `module` over its binary comm. `sha256` and `bytes` describe the
+ * uncompressed module; the worker inflates with `DecompressionStream` and
+ * verifies them before compiling.
+ */
 export interface XygInlineWasmWorkerOptions {
-  inline: { base64?: string; bytes?: Uint8Array; classicWorkerSource: string };
+  inline: { sha256: string; bytes: number; encoding: "gzip"; base64?: string; module?: Uint8Array; classicWorkerSource: string };
   maxArenaBytes?: number;
   /** @internal Evidence-only capability; never selected by normal runtime policy. */
   evidenceCapability?: string;
@@ -300,20 +306,23 @@ export class XygWasmWorker {
     if (!inline && !options.workerUrl) {
       throw new TypeError("workerUrl is required; XYG does not guess worker asset paths");
     }
-    const inlineBytes = inline ? options.inline?.bytes : undefined;
+    const inlineModule = inline ? options.inline?.module : undefined;
     if (inline && (
       ((typeof options.inline?.base64 !== "string" || !options.inline.base64)
-        && !(inlineBytes instanceof Uint8Array && inlineBytes.byteLength > 0))
+        && !(inlineModule instanceof Uint8Array && inlineModule.byteLength > 0))
+        || options.inline.encoding !== "gzip"
+        || !Number.isInteger(options.inline.bytes) || options.inline.bytes <= 0
+        || typeof options.inline.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(options.inline.sha256)
         || typeof options.inline.classicWorkerSource !== "string" || !options.inline.classicWorkerSource)) {
-      throw new TypeError("inline worker requires generated base64 or raw module bytes and classic worker source");
+      throw new TypeError("inline worker requires the generated gzip module (base64 or bytes), its sha256/bytes, and classic worker source");
     }
     // Validate and normalize the source before allocating a Worker so a bad
     // source cannot leak an otherwise unreachable worker process.
     const loaded = inline ? null : sourceMessage((options as XygWasmWorkerOptions).wasm);
-    // Raw bytes move into the worker as a private copy; the caller keeps its
-    // page-wide cache intact for later workers.
-    const inlineModule = inlineBytes instanceof Uint8Array && inlineBytes.byteLength > 0
-      ? inlineBytes.slice().buffer : null;
+    // Comm-delivered gzip bytes move into the worker as a private copy; the
+    // caller keeps its page-wide cache intact for later workers.
+    const gzipModule = inlineModule instanceof Uint8Array && inlineModule.byteLength > 0
+      ? inlineModule.slice().buffer : null;
     const maxArenaBytes = options.maxArenaBytes ?? 16 * 1024 * 1024;
     if (!Number.isInteger(maxArenaBytes) || maxArenaBytes <= 0 || maxArenaBytes > XYG_WASM_MAX_ARENA_BYTES) {
       throw new RangeError(`maxArenaBytes must be an integer in 1..${XYG_WASM_MAX_ARENA_BYTES}`);
@@ -381,14 +390,14 @@ export class XygWasmWorker {
           type: "init",
           requestId,
           ...(inline
-            ? (inlineModule ? { wasm: inlineModule } : { base64: (options as XygInlineWasmWorkerOptions).inline.base64 })
+            ? inlineInit((options as XygInlineWasmWorkerOptions).inline, gzipModule)
             : { source: loaded!.source }),
           ...(this.evidenceCapability ? { evidenceCapability: this.evidenceCapability } : {}),
           maxArenaBytes,
           expectedAbiVersion: XYG_WASM_ABI_VERSION,
           expectedSceneVersion: XYG_WASM_SCENE_VERSION,
         },
-        inlineModule ? [inlineModule] : loaded?.transfer ?? [],
+        gzipModule ? [gzipModule] : loaded?.transfer ?? [],
       );
     } catch (cause) {
       this.pending.delete(requestId);
@@ -1265,6 +1274,12 @@ export function isGeoWorkerTerminated(worker: XygWasmWorker, bridge: XygGeoScale
 export function reserveGeoWorkerInput(worker: XygWasmWorker, bridge: XygGeoScaleBridge, bytes: number): () => void {
   if (!isGeoWorkerBridge(worker, bridge)) throw new TypeError("Overview requires its issuing Worker");
   return geographicDispatch.reserve.call(worker, bytes);
+}
+
+/** The init fields the classic worker needs to inflate and verify the module. */
+function inlineInit(inline: XygInlineWasmWorkerOptions["inline"], gzipModule: ArrayBuffer | null) {
+  return { ...(gzipModule ? { gzip: gzipModule } : { base64: inline.base64 }),
+    encoding: inline.encoding, bytes: inline.bytes, sha256: inline.sha256 };
 }
 
 export function createXygWasmWorker(options: XygWasmWorkerOptions | XygInlineWasmWorkerOptions): XygWasmWorker {

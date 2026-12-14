@@ -3,8 +3,8 @@ import {executeFrozenGraph} from "./wasm_frozen_graph";
 
 // The self-contained HTML runtime cannot load a module Worker from file:. This
 // deliberately small classic-worker entry has the same aggregate protocol as
-// wasm_worker.ts, but accepts only inline WASM bytes (embedded base64, or the
-// raw module a notebook widget received over its comm). Vite emits it as
+// wasm_worker.ts, but accepts only the inline gzip WASM module (embedded as base64, or the
+// gzip bytes a notebook widget received over its comm). Vite emits it as
 // an IIFE and package-wasm embeds that source alongside the checked bytes.
 import {
   bindXygWasmExports,
@@ -64,17 +64,46 @@ function disposeRust() {
 }
 function bytes(base64: unknown): Uint8Array {
   if (typeof base64 !== "string" || !base64.length) throw new TypeError("inline WASM base64 is required");
-  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) out[index] = binary.charCodeAt(index);
+  return out;
+}
+/** Fail-closed init error with a stable code (spec/api/browser-wasm.md). */
+class InlineInitError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+// #1131: the inline module ships gzip-compressed. Inflate it with the platform
+// DecompressionStream (no network, no CSP change), then verify the exact
+// uncompressed length and — where SubtleCrypto exists — the SHA-256 that the
+// packager, manifest and xyg-wasm.wasm share. gzip's own CRC-32/ISIZE trailer
+// is always checked by the stream. There is no uncompressed fallback.
+async function inflate(message: any): Promise<ArrayBuffer> {
+  if (message.encoding !== "gzip") throw new InlineInitError("XYG_WASM_INIT_FAILED", "inline WASM must be the generated gzip artifact");
+  const expectedBytes = Number(message.bytes);
+  if (!Number.isInteger(expectedBytes) || expectedBytes <= 0) throw new InlineInitError("XYG_WASM_INIT_FAILED", "inline WASM byte length is missing");
+  if (typeof DecompressionStream !== "function") {
+    throw new InlineInitError("XYG_WASM_DECOMPRESSION_UNAVAILABLE", "this browser lacks DecompressionStream(\"gzip\"); the inline Rust/WASM module cannot be loaded");
+  }
+  // A notebook widget posts the gzip bytes it received over its binary comm;
+  // a self-contained document posts its embedded base64. Both inflate here.
+  const compressed = message.gzip instanceof ArrayBuffer && message.gzip.byteLength > 0
+    ? new Uint8Array(message.gzip) : bytes(message.base64);
+  const stream = new Blob([compressed as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const module = await new Response(stream).arrayBuffer();
+  if (module.byteLength !== expectedBytes) throw new InlineInitError("XYG_WASM_INIT_FAILED", "inline WASM length does not match its manifest");
+  const subtle = (globalThis as { crypto?: Crypto }).crypto?.subtle;
+  if (subtle) {
+    const digest = Array.from(new Uint8Array(await subtle.digest("SHA-256", module)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (digest !== message.sha256) throw new InlineInitError("XYG_WASM_INIT_FAILED", "inline WASM sha256 does not match its manifest");
+  }
+  return module;
 }
 async function initialize(message: any) {
   if (lifecycle !== "idle") return fail(message.requestId, "XYG_WASM_ALREADY_INITIALIZED", "worker cannot be reinitialized");
   lifecycle = "initializing";
   try {
-    // A notebook widget posts the module as a raw ArrayBuffer received over
-    // its binary comm; a self-contained document posts its embedded base64.
-    const source = message.wasm instanceof ArrayBuffer && message.wasm.byteLength > 0
-      ? message.wasm : Uint8Array.from(bytes(message.base64)).buffer;
-    const module = await WebAssembly.compile(source);
+    const module = await WebAssembly.compile(await inflate(message));
     if (WebAssembly.Module.imports(module).length) throw new Error("XYG WASM module must not request ambient imports");
     const bound = bindXygWasmExports(await WebAssembly.instantiate(module, {}));
     const budget = Number(message.maxArenaBytes);
@@ -91,7 +120,7 @@ async function initialize(message: any) {
     reply(message.requestId, snapshot());
   } catch (cause) {
     lifecycle = "failed"; disposeRust();
-    fail(message.requestId, "XYG_WASM_INIT_FAILED", cause instanceof Error ? cause.message : "WASM initialization failed");
+    fail(message.requestId, cause instanceof InlineInitError ? cause.code : "XYG_WASM_INIT_FAILED", cause instanceof Error ? cause.message : "WASM initialization failed");
   }
 }
 function finish(message: any, status: number) {

@@ -35,8 +35,8 @@ its acceptance remains gated by #108.
 - The default comm-backed notebook widget paints Rust/WASM axis ticks that
   follow pan and zoom without `widget(wasm_ticks=...)` or any served asset
   (#1123), verified with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8 (VS Code
-  is unverified). The kernel sends the checked
-  WebAssembly module (about 1.9 MB) once per page over the widget comm as one
+  is unverified). The kernel sends the checked gzip-compressed WebAssembly
+  module (about 0.79 MB, #1131) once per page over the widget comm as one
   binary buffer, shared by every widget on that page (a browser window; a host
   that isolates each output in its own iframe pays once per output); it is not
   stored in widget state or saved notebooks. Like every widget message, the
@@ -45,6 +45,18 @@ its acceptance remains gated by #108.
   a kernel), the widget emits one recoverable `xy:wasm_ticks_error` with code
   `XYG_WASM_ARTIFACT_PENDING` and keeps asking; ticks appear when the kernel
   answers.
+- The embedded WebAssembly worker is gzip-compressed (#1131): it adds about
+  1.07 MB per self-contained document instead of 2.5 MB, so a 500-point line
+  `to_html()` drops from 3.41 MB to 1.95 MB, and the notebook widget's
+  per-page module transfer drops from about 1.9 MB to 0.79 MB (the kernel now
+  sends the same gzip bytes). The inline worker starts in about 50 ms instead
+  of 270 ms, mostly because it decodes less than half as much base64 with a
+  faster loop rather than because of compression itself. The browser inflates
+  it with
+  `DecompressionStream` and checks its length and SHA-256; a browser without
+  that API (before Chrome 80, Firefox 113 or Safari 16.4) fails closed with
+  `XYG_WASM_DECOMPRESSION_UNAVAILABLE` and shows no ticks. The module, the
+  hosted `xyg-wasm.wasm` asset and its manifest are unchanged.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

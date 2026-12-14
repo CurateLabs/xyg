@@ -230,7 +230,7 @@ type WidgetInlineSource = {
   /** Re-ask through this model if its backoff allows; returns the next wait. */
   retry: () => number;
 };
-const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v4");
+const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v5");
 // A view waits this long before reporting a recoverable pending error; each
 // model then re-asks on its own backoff, doubling to the maximum.
 const WIDGET_INLINE_WAIT_MS = 15_000;
@@ -297,18 +297,24 @@ function widgetInlineSource(model: any): WidgetInlineSource | null {
         }, widgetInlineRetryAfter(content.retry_after));
         return;
       }
+      // #1131: one binary buffer holding the gzip-compressed module, with the
+      // uncompressed `bytes` and `module_sha256` the worker verifies after
+      // inflating (`sha256` stays the artifact digest this widget names).
       const raw = buffers?.[0];
-      const bytes = raw instanceof DataView
+      const module = raw instanceof DataView
         ? new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
         : raw instanceof ArrayBuffer ? new Uint8Array(raw.slice(0)) : null;
-      if (content.sha256 !== digest || !bytes?.byteLength
+      if (content.sha256 !== digest || !module?.byteLength || content.encoding !== "gzip"
+          || !Number.isInteger(content.bytes) || content.bytes <= 0
+          || typeof content.module_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(content.module_sha256)
           || typeof content.worker !== "string" || !content.worker) {
         if (cache().get(digest) === entry) cache().delete(digest);
         settleWidgetInline(entry, null, new XygWasmError("XYG_WASM_UNAVAILABLE",
           "the kernel did not serve the inline Rust/WASM tick artifact this widget names"));
         return;
       }
-      settleWidgetInline(entry, { bytes, classicWorkerSource: content.worker });
+      settleWidgetInline(entry, { module, encoding: "gzip", bytes: content.bytes,
+        sha256: content.module_sha256, classicWorkerSource: content.worker });
     };
     model.on("msg:custom", onReply);
     state = { views: 0, sentAt: -Infinity, delay: WIDGET_INLINE_WAIT_MS, resend: undefined,

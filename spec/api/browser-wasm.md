@@ -234,9 +234,16 @@ never share a cache entry. A malformed or mismatched artifact yields no digest
 and the widget fails closed. `render` asks for the artifact with one
 `xyg_inline_wasm_request` custom message naming the digest and a random
 per-page nonce (`page`, 32 hex digits). The kernel replies `xyg_inline_wasm`
-with the digest and classic Worker source as JSON strings and the optimized
-module as one raw binary comm buffer: the module and all chart data cross as
-raw bytes, never base64 or JSON numbers. The browser caches the reply on the
+with the digest and classic Worker source as JSON strings, `encoding: "gzip"`,
+the uncompressed module's `bytes` and `module_sha256`, and the gzip-compressed
+optimized module (#1131, the same bytes the self-contained artifact embeds as
+base64) as one raw binary comm buffer: the module and all chart data cross as
+raw bytes, never base64 or JSON numbers. The kernel inflates the packaged
+artifact once at load, checks its length and SHA-256 against the header and
+caches the result; any malformed, older-format or mismatched artifact yields
+the `sha256: null` reply. The classic Worker inflates and verifies the
+comm-delivered bytes exactly as it does the embedded base64, so there is no
+uncompressed module path. The browser caches the reply on the
 page global, keyed by artifact digest, so every widget model of that XYG build
 on the page shares one transfer.
 
@@ -249,7 +256,7 @@ key. The page's slot is reserved before the module send and released if the
 send raises. Widget comm messages are broadcast to every frontend connected to
 the kernel, so each module transfer and each throttled reply reaches all of
 them: with F connected frontends a transfer (including one triggered by a
-reload) costs about 1.9 MB × F. Any other request inside that window gets a
+reload) costs about 0.79 MB × F (785,923 B of gzip module on 2026-12-14). Any other request inside that window gets a
 module-less control reply `{"throttled": true, "retry_after": s}`
 (`retry_after` is a control field, not chart data, and is at least 0.001 s). A
 busy kernel answering N queued requests from one page therefore sends the
@@ -281,6 +288,31 @@ has no matching artifact) settles the entry as failed: waiting views report
 `XYG_WASM_UNAVAILABLE` and stop, and later mounts may ask again.
 `widget(wasm_ticks=...)` still selects the hosted module Worker and never
 requests the inline artifact.
+
+The inline artifact is
+`globalThis.__xygInlineWasm = {sha256, bytes, encoding: "gzip", base64,
+classicWorkerSource}` (#1131): `base64` is the gzip-compressed optimized module
+and `sha256`/`bytes` describe the uncompressed module, the same digest as
+`xyg-wasm.wasm` and `xyg-wasm.manifest.json`. The classic Worker decodes the
+base64, inflates it with the platform `DecompressionStream("gzip")` (no fetch,
+so `connect-src 'none'` and `worker-src blob:` suffice), checks gzip's
+CRC-32/ISIZE, the exact byte length and, where `crypto.subtle` exists, the
+SHA-256, then compiles. A browser without `DecompressionStream` (it shipped in
+Chrome/Edge 80, Firefox 113 and Safari 16.4) fails initialization closed with
+`XYG_WASM_DECOMPRESSION_UNAVAILABLE`; a corrupt payload or digest/length
+mismatch fails with `XYG_WASM_INIT_FAILED`. Both surface as
+`xy:wasm_ticks_error` / `data-xy-tick-state="failed-closed"` for ticks and as
+the existing no-refinement event for inline density. The SHA-256 is skipped
+where the Worker is not a secure context: a srcdoc iframe or Blob Worker under
+a remote plain-`http://` Jupyter server has no `crypto.subtle`, so only the
+gzip CRC-32 and the exact length apply there. The digest detects corruption,
+not tampering: whoever can alter the artifact can alter its digest too.
+The gzip path is verified in Chromium only; Firefox and WebKit could not be
+launched in the qualification environment (missing host libraries), so their
+`DecompressionStream` support is from vendor documentation and unverified
+here (see the receipt). There is no uncompressed
+fallback and no TypeScript tick fallback. Sizes and latency are recorded in
+[the inline-size receipt](../performance/inline-wasm-size-2026-12-14/README.md).
 
 Outside that embedded, checked Blob Worker, the shared client never uses eval,
 Blob/data Workers, guessed paths, a CDN, implicit asset lookup, synchronous

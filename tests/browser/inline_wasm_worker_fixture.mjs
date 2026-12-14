@@ -1,7 +1,8 @@
 // Classic-worker contract fixture: usable from a self-contained file: export
 // under worker-src blob:, without fetch(), importScripts(), or module URLs.
-export async function verifyInlineWasmWorker(inline) {
-  if (!inline?.base64 || !inline?.classicWorkerSource) throw new Error("inline WASM artifact missing");
+// `versions` is spec/wasm/abi.json's { abi_version, scene_version }.
+export async function verifyInlineWasmWorker(inline, versions) {
+  if (!inline?.base64 || inline?.encoding !== "gzip" || !inline?.classicWorkerSource) throw new Error("inline WASM artifact missing");
   if (/\bfetch\s*\(|importScripts\s*\(|import\.meta|type:\s*["']module/.test(inline.classicWorkerSource)) {
     throw new Error("inline WASM classic worker is not offline-safe");
   }
@@ -10,8 +11,10 @@ export async function verifyInlineWasmWorker(inline) {
   try {
     const reply = await new Promise((resolve) => {
       worker.onmessage = (event) => resolve(event.data);
-      worker.postMessage({ type: "xyg-inline-wasm-init", base64: inline.base64 });
+      const { base64, encoding, bytes, sha256 } = inline;
+      worker.postMessage({ type: "init", requestId: 1, base64, encoding, bytes, sha256, maxArenaBytes: 1 << 20,
+        expectedAbiVersion: versions.abi_version, expectedSceneVersion: versions.scene_version });
     });
-    if (reply?.type !== "xyg-inline-wasm-ready" || !reply.exports?.includes("memory")) throw new Error("inline WASM compile failed");
+    if (!reply?.ok) throw new Error("inline WASM compile failed");
   } finally { worker.terminate(); URL.revokeObjectURL(url); }
 }

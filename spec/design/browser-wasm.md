@@ -1226,7 +1226,10 @@ reinterpreted with the wider descriptor contract.
   `XYG_WASM_INSTANCE_EXHAUSTED`; asset loading failures (fetch, redirect,
   compile) stay `XYG_WASM_INIT_FAILED`. The self-contained HTML inline worker
   embeds its WASM bytes beside its own source, so a version skew cannot occur
-  there and it reports `XYG_WASM_INIT_FAILED`. There is no silent
+  there and it reports `XYG_WASM_INIT_FAILED`. Those bytes are gzip-compressed
+  (#1131); a corrupt payload or a length/SHA-256 mismatch after inflation is
+  `XYG_WASM_INIT_FAILED`, and a browser without `DecompressionStream` is
+  `XYG_WASM_DECOMPRESSION_UNAVAILABLE`. There is no silent
   JavaScript algorithm or remote-service fallback.
 
 ## CSP, offline, and asset loading
@@ -1377,6 +1380,25 @@ disposal, typed `XYAO` payload bytes, Rust copy/memory counters, and an actual
 home-viewport canvas comparison. `verify_inline_density_benchmark.py` rejects
 absent or placeholder rows. This remains nightly/manual-only evidence, never
 PR CI or a CodSpeed simulation claim.
+
+### Inline artifact compression (#1131)
+
+`js/package-wasm.mjs` embeds the validated module in `xyg-wasm-inline.js` as
+gzip (Node zlib level 9, header OS byte pinned to 255 so the bytes do not
+depend on the packaging platform) then base64, with `bytes`, `sha256` and
+`encoding: "gzip"` beside it. The module itself, the hosted `xyg-wasm.wasm`,
+its manifest, the wasm32 compiler profile and Binaryen `-O3` are unchanged, so
+the size gates above still apply to the module. `scripts/verify_wasm_assets.py`
+gunzips the payload and requires byte equality with `xyg-wasm.wasm`. The
+inline payload drops from 2,537,988 to 1,073,183 bytes and a cold inline
+Worker boots in about 50 ms instead of 270 ms; tick and aggregate latency are
+unchanged. The [inline-size receipt](../performance/inline-wasm-size-2026-12-14/README.md)
+records the measured and rejected levers: rustc `opt-level` s/z (up to -8%
+gzip, but +5–12% on a 1M-point aggregate), Binaryen `-Oz`/`-Os` (gzip grows),
+deflate-raw (18 bytes, loses the CRC), and dropping `frozen-raster` (the
+offline PNG export `xyg_wasm_frozen_graph_execute` is part of the inline ABI).
+A ticks/density-only module would be a second product module and is not
+introduced.
 
 ## M2 #59 disposition and follow-up work
 

@@ -10,7 +10,11 @@ def test_wasm_packager_emits_deterministic_classic_inline_contract() -> None:
     assert "classicWorkerSource" in source
     assert '"wasm-inline-worker.js"' in source
     assert 'createHash("sha256")' in source
-    assert 'bytes.toString("base64")' in source
+    # #1131: gzip(module) as base64; sha256/bytes stay over the module bytes.
+    assert "gzipSync(bytes" in source
+    assert 'gzipped.toString("base64")' in source
+    assert 'encoding:"gzip"' in source
+    assert "bytes:${bytes.length}" in source
 
 
 def test_offline_fixture_forbids_network_or_module_worker_loading() -> None:

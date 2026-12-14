@@ -14,10 +14,12 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import gzip
 import hashlib
 import json
 import re
 import sys
+import zlib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -34,7 +36,11 @@ PRODUCER = (
     "downloaded as the `wasm-assets` artifact)"
 )
 _INLINE_SHA = re.compile(r'__xygInlineWasm=\{sha256:"([0-9a-f]{64})"')
-_INLINE_BASE64 = re.compile(r'base64:"([A-Za-z0-9+/=]*)"')
+# #1131: the inline module is gzip(module) as base64; `sha256`/`bytes` stay
+# defined over the uncompressed module, exactly like xyg-wasm.wasm.
+_INLINE_HEADER = re.compile(
+    r'__xygInlineWasm=\{sha256:"[0-9a-f]{64}",bytes:(\d+),encoding:"gzip",base64:"([A-Za-z0-9+/=]*)"'
+)
 _INLINE_WORKER = re.compile(r"classicWorkerSource:(\".*\")\};\s*$", re.DOTALL)
 
 
@@ -78,15 +84,17 @@ def verify_members(read: Callable[[str], bytes | None], locations: Sequence[str]
                 f"{location}/xyg-wasm-inline.js embeds a different WASM than xyg-wasm.wasm"
             )
             continue
-        # The declared hash is not the payload: the browser compiles the base64 bytes.
-        payload = _INLINE_BASE64.search(inline)
+        # The declared hash is not the payload: the browser inflates and compiles
+        # the base64 gzip bytes, so decode exactly what it will see.
+        header = _INLINE_HEADER.search(inline)
         try:
-            embedded = base64.b64decode(payload.group(1), validate=True) if payload else None
-        except binascii.Error:
+            compressed = base64.b64decode(header.group(2), validate=True) if header else b""
+            embedded = gzip.decompress(compressed) if compressed[:2] == b"\x1f\x8b" else None
+        except (binascii.Error, OSError, EOFError, zlib.error):
             embedded = None
-        if embedded != wasm:
+        if embedded != wasm or not header or int(header.group(1)) != len(wasm):
             errors.append(
-                f"{location}/xyg-wasm-inline.js base64 payload differs from xyg-wasm.wasm"
+                f"{location}/xyg-wasm-inline.js gzip/base64 payload differs from xyg-wasm.wasm"
             )
     return errors
 

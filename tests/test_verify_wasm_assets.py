@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import json
 import shutil
@@ -17,6 +18,8 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "verify_wasm_assets.py"
 WASM = gate.WASM_MAGIC + b"fixture-module-bytes"
 CLASSIC_WORKER = "(()=>{/* classic worker */})();"
+# js/package-wasm.mjs embeds gzip(module) as base64 (#1131).
+GZIP_BASE64 = base64.b64encode(gzip.compress(WASM, mtime=0)).decode()
 
 
 def _make_root(tmp_path: Path) -> Path:
@@ -36,8 +39,8 @@ def _make_root(tmp_path: Path) -> Path:
         "painter_version": abi["painter_version"],
     }
     inline = (
-        f'globalThis.__xygInlineWasm={{sha256:"{digest}",base64:"{base64.b64encode(WASM).decode()}",'
-        f"classicWorkerSource:{json.dumps(CLASSIC_WORKER)}}};\n"
+        f'globalThis.__xygInlineWasm={{sha256:"{digest}",bytes:{len(WASM)},encoding:"gzip",'
+        f'base64:"{GZIP_BASE64}",classicWorkerSource:{json.dumps(CLASSIC_WORKER)}}};\n'
     )
     for location in gate.LOCATIONS:
         directory = root / location
@@ -50,6 +53,13 @@ def _make_root(tmp_path: Path) -> Path:
         CLASSIC_WORKER, encoding="utf-8"
     )
     return root
+
+
+def _replace_inline(root: Path, location: str, old: str, new: str) -> None:
+    inline = root / location / "xyg-wasm-inline.js"
+    text = inline.read_text(encoding="utf-8")
+    assert old in text
+    inline.write_text(text.replace(old, new), encoding="utf-8")
 
 
 def _cli(root: Path) -> subprocess.CompletedProcess[str]:
@@ -109,7 +119,7 @@ def _corrupt_inline_base64(root: Path) -> None:
     for location in gate.LOCATIONS:
         inline = root / location / "xyg-wasm-inline.js"
         inline.write_text(
-            inline.read_text(encoding="utf-8").replace(base64.b64encode(WASM).decode(), "AA=="),
+            inline.read_text(encoding="utf-8").replace(GZIP_BASE64, "AA=="),
             encoding="utf-8",
         )
 
@@ -124,11 +134,17 @@ def test_stale_or_tampered_assets_are_rejected(tmp_path: Path, location: str) ->
         "stale scene": lambda r: _rewrite_manifest(r, location, scene_version=1),
         "stale painter": lambda r: _rewrite_manifest(r, location, painter_version=1),
         "inline copy is another module": lambda r: (r / location / "xyg-wasm-inline.js").write_text(
-            f'globalThis.__xygInlineWasm={{sha256:"{"0" * 64}",base64:"AA==",'
+            f'globalThis.__xygInlineWasm={{sha256:"{"0" * 64}",bytes:1,encoding:"gzip",base64:"AA==",'
             f"classicWorkerSource:{json.dumps(CLASSIC_WORKER)}}};\n",
             encoding="utf-8",
         ),
         "inline base64 differs while its declared hash is intact": _corrupt_inline_base64,
+        "inline payload is the uncompressed module": lambda r: _replace_inline(
+            r, location, GZIP_BASE64, base64.b64encode(WASM).decode()
+        ),
+        "inline declared length differs": lambda r: _replace_inline(
+            r, location, f"bytes:{len(WASM)},", f"bytes:{len(WASM) + 1},"
+        ),
         "not a wasm module": lambda r: (r / location / "xyg-wasm.wasm").write_bytes(b"<html>"),
     }
     for label, mutate in mutations.items():

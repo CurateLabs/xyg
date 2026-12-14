@@ -2,7 +2,8 @@
 
 ``FigureWidget`` without ``wasm_ticks`` names the kernel's checked inline
 Rust/WASM artifact by digest. The browser asks for it once per page over the
-widget comm, the kernel answers with the raw module as one binary buffer, and
+widget comm, the kernel answers with the gzip-compressed module as one binary
+buffer (#1131), and
 the same classic Worker as a self-contained export resolves ticks that follow
 pan/zoom. Hosted ``widget(wasm_ticks=...)`` keeps its module Worker route.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import hashlib
 import json
 import time
@@ -59,10 +61,13 @@ def _capture(widget: FigureWidget) -> list[tuple[dict, list]]:
 def test_default_widget_names_inline_artifact_by_digest_only() -> None:
     artifact = _inline_wasm_artifact()
     assert artifact is not None
-    digest, module, worker = artifact
+    digest, worker = artifact.digest, artifact.worker
+    module = gzip.decompress(artifact.gzip)
     # The page cache key covers the module digest and the worker source, so
     # builds that share a module but not a worker never share an entry.
     module_digest = hashlib.sha256(module).hexdigest()
+    assert module_digest == artifact.module_sha256
+    assert len(module) == artifact.module_bytes
     assert (
         digest
         == hashlib.sha256(
@@ -82,7 +87,9 @@ def test_default_widget_names_inline_artifact_by_digest_only() -> None:
 
 @requires_inline_wasm
 def test_widget_serves_module_once_per_page_across_widgets() -> None:
-    digest, module, worker = _inline_wasm_artifact()  # type: ignore[misc]
+    artifact = _inline_wasm_artifact()
+    assert artifact is not None
+    digest, module = artifact.digest, artifact.gzip
     first, second = _line_widget(), _line_widget()
     page = "a" * 32
 
@@ -96,8 +103,17 @@ def test_widget_serves_module_once_per_page_across_widgets() -> None:
 
     try:
         msg, buffers = ask(first, page=page)
-        assert msg == {"type": "xyg_inline_wasm", "sha256": digest, "worker": worker}
+        assert msg == {
+            "type": "xyg_inline_wasm",
+            "sha256": digest,
+            "encoding": "gzip",
+            "bytes": artifact.module_bytes,
+            "module_sha256": artifact.module_sha256,
+            "worker": artifact.worker,
+        }
+        # #1131: one buffer, the gzip bytes (~0.79 MB rather than ~1.9 MB).
         assert len(buffers) == 1 and bytes(buffers[0]) == module
+        assert len(module) < artifact.module_bytes * 0.5
         # Another widget of the same page inside the window gets a module-less
         # throttled control reply: a busy kernel answering N queued requests
         # from one page sends the module once.
@@ -146,18 +162,57 @@ def test_widget_serves_module_once_per_page_across_widgets() -> None:
         second.close()
 
 
+@requires_inline_wasm
+def test_widget_parses_the_real_packaged_artifact() -> None:
+    """Format drift between js/package-wasm.mjs and widget.py must fail loudly."""
+    source = (_STATIC / "xyg-wasm-inline.js").read_text(encoding="utf-8")
+    body = source.split("\n", 1)[1]
+    assert widget_module._INLINE_WASM_ARTIFACT.match(body), "inline artifact header changed"
+    artifact = _inline_wasm_artifact()
+    assert artifact is not None, "packaged inline artifact failed widget verification"
+    wasm = (_STATIC / "xyg-wasm.wasm").read_bytes()
+    assert gzip.decompress(artifact.gzip) == wasm
+    assert artifact.module_bytes == len(wasm)
+    assert artifact.module_sha256 == hashlib.sha256(wasm).hexdigest()
+
+
+def _header(digest: str, length: int, payload: str, worker: str = '"w"') -> str:
+    return (
+        f'globalThis.__xygInlineWasm={{sha256:"{digest}",bytes:{length},encoding:"gzip",'
+        f"base64:{payload},classicWorkerSource:{worker}}};\n"
+    )
+
+
+_FAKE_MODULE = b"\0asm\x01\0\0\0fixture"
+_FAKE_GZIP = '"' + base64.b64encode(gzip.compress(_FAKE_MODULE, mtime=0)).decode() + '"'
+_FAKE_SHA = hashlib.sha256(_FAKE_MODULE).hexdigest()
+
+
 @pytest.mark.parametrize(
     "artifact",
     [
-        'globalThis.__xygInlineWasm={sha256:"%s",base64:"AAA=x",classicWorkerSource:"w"};\n'
-        % ("0" * 64),
-        'globalThis.__xygInlineWasm={sha256:"%s",base64:"AAAA",classicWorkerSource:"\\x"};\n'
-        % ("0" * 64),
-        'globalThis.__xygInlineWasm={sha256:"%s",base64:"AAAA",classicWorkerSource:"w"};\n'
-        % ("0" * 64),
+        _header("0" * 64, 4, '"AAA=x"'),
+        _header("0" * 64, 4, '"AAAA"', '"\\x"'),
+        # Valid base64 that is not gzip.
+        _header(_FAKE_SHA, len(_FAKE_MODULE), '"AAAA"'),
+        # Correct gzip and digest, wrong declared length.
+        _header(_FAKE_SHA, len(_FAKE_MODULE) + 1, _FAKE_GZIP),
+        # Correct gzip and length, wrong digest.
+        _header("0" * 64, len(_FAKE_MODULE), _FAKE_GZIP),
+        # The pre-#1131 header (uncompressed base64, no bytes/encoding).
+        f'globalThis.__xygInlineWasm={{sha256:"{_FAKE_SHA}",'
+        f'base64:"{base64.b64encode(_FAKE_MODULE).decode()}",classicWorkerSource:"w"}};\n',
         "not an artifact",
     ],
-    ids=["bad-base64", "bad-json", "digest-mismatch", "unrecognized"],
+    ids=[
+        "bad-base64",
+        "bad-json",
+        "not-gzip",
+        "length-mismatch",
+        "digest-mismatch",
+        "old-format",
+        "unrecognized",
+    ],
 )
 def test_corrupt_inline_artifact_leaves_widget_failing_closed(monkeypatch, artifact) -> None:
     import xyg.export as export_module
@@ -232,7 +287,7 @@ def test_default_widget_paints_rust_ticks_that_follow_zoom(tmp_path) -> None:
     if chromium is None:
         pytest.skip("Chromium not available")
     playwright_api = pytest.importorskip("playwright.async_api")
-    digest, module, _worker = _inline_wasm_artifact()  # type: ignore[misc]
+    digest = _inline_wasm_artifact().digest  # type: ignore[union-attr]
     widgets = [_line_widget(), _line_widget()]
     for widget in widgets:
         assert widget._inline_wasm == digest
@@ -473,13 +528,21 @@ def _journey(journey, *widgets: FigureWidget) -> None:
 
 
 async def _deliver_artifact(session: _Session, index: int) -> None:
-    digest, module, worker = _inline_wasm_artifact()  # type: ignore[misc]
+    artifact = _inline_wasm_artifact()
+    assert artifact is not None
     await session.page.evaluate(
         "([i, msg, bufs]) => window.deliver[i](msg, bufs)",
         [
             index,
-            {"type": "xyg_inline_wasm", "sha256": digest, "worker": worker},
-            [base64.b64encode(module).decode()],
+            {
+                "type": "xyg_inline_wasm",
+                "sha256": artifact.digest,
+                "encoding": "gzip",
+                "bytes": artifact.module_bytes,
+                "module_sha256": artifact.module_sha256,
+                "worker": artifact.worker,
+            },
+            [base64.b64encode(artifact.gzip).decode()],
         ],
     )
 
@@ -626,7 +689,7 @@ def test_destroying_a_waiting_view_drops_its_timer_and_listener() -> None:
 
 @requires_inline_wasm
 def test_garbled_retry_after_is_clamped_and_resends_are_not_stacked() -> None:
-    digest = _inline_wasm_artifact()[0]  # type: ignore[index]
+    digest = _inline_wasm_artifact().digest  # type: ignore[union-attr]
     widget = _line_widget()
 
     async def journey(session):
