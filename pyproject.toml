@@ -20,6 +20,18 @@ Issues = "https://github.com/CurateLabs/xyg/issues"
 Changelog = "https://github.com/CurateLabs/xyg/blob/main/CHANGELOG.md"
 Security = "https://github.com/CurateLabs/xyg/blob/main/SECURITY.md"
 
+[project.scripts]
+# One `xyg` command; subcommands import their optional dependencies lazily, so
+# `xyg --help` works on the dependency-free core install.
+xyg = "xyg._cli:main"
+
+[project.optional-dependencies]
+# Local stdio MCP server for desktop chat apps (`xyg mcp`, #1125). Optional:
+# the core package never imports it. spec/design/mcp-server.md.
+mcp = [
+    "mcp>=2.3,<3",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8",
@@ -42,6 +54,9 @@ dev = [
     # Binder contract is asserted on structure, not string transcription.
     "pyyaml>=6",
     "playwright==1.61.0",
+    # The `xyg[mcp]` extra, never a core dependency: tests/mcp importorskip
+    # it, so it lives in dev where CI exercises the MCP server tests.
+    "mcp>=2.3,<3",
 ]
 # Application frameworks and their transitive packages stay isolated from the
 # core/reference environment. The required consumer gate installs this group

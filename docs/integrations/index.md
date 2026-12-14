@@ -16,6 +16,9 @@ chart composition or the bounded direct browser Worker API.
   VS Code, Colab, and Marimo through one bundled `anywidget` implementation.
 - [Matplotlib (`xyg.pyplot`)](/docs/xy/integrations/matplotlib/) covers the
   compatibility boundary and migration to XYG's declarative API.
+- [Desktop chat apps (MCP)](/docs/xy/integrations/desktop-chat-apps/) covers the
+  local `xyg mcp` server that shows interactive charts of local files in
+  Claude Desktop and ChatGPT Desktop.
 
 The native Python and Node hosts share one C ABI. Direct-browser WASM runs the
 same Rust engine in a Worker with bounded feature coverage. Read

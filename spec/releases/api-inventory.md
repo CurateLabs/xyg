@@ -33,7 +33,7 @@ A checkout without that compiler fails with the `npm ci` remedy.
 | Node | `packages/xy-node/package.json` export map, including every declared subpath | Compiler-resolved named exports and aliases, callable parameter/return types, declared class members, explicit defaults, and existing `.d.ts` declarations. Runtime JavaScript parameters and referenced literal default bindings are retained alongside `.d.ts` signatures where available. [Host parity](../design/host-parity.md) and the package README own loading errors, ownership, and supported-host behavior. |
 | Browser | `js/src/60_entries.ts` and the browser package export map | Compiler-resolved value/type exports, typed signatures, defaults, class members, interfaces and aliases. [Browser API](../api/browser-wasm.md), [design](../design/browser-wasm.md), and WASM conformance own Worker ownership, cancellation, disposal, error codes, CSP, and offline requirements. Worker/WASM asset entrypoints are package exports, not invented JavaScript functions. |
 | Native C ABI | Generated [JSON manifest](../abi/xyg-abi.json) and [C header](../abi/xyg.h) | Symbol inventory, ABI version, and the generator's signature digest reference the canonical signatures and pointer/return metadata without duplicating generated declarations. Run `scripts/gen_abi_manifest.py --check`; never hand-edit those authorities. These are internal exact-match contracts. |
-| CLI and builds | `pyproject.toml` project scripts and Hatch hook mappings; documented repository operator scripts | Installed CLI entrypoints, hook source paths, and declared operator argument names/options/default expressions. The project currently declares no installed `[project.scripts]` CLI. Repository maintenance scripts are not silently advertised as installed product commands. |
+| CLI and builds | `pyproject.toml` project scripts and Hatch hook mappings; documented repository operator scripts | Installed CLI entrypoints, hook source paths, and declared operator argument names/options/default expressions. The project declares one installed `[project.scripts]` CLI, `xyg = "xyg._cli:main"` (#1125), whose only subcommand is `xyg mcp`; see [mcp-server.md](../design/mcp-server.md). Repository maintenance scripts are not silently advertised as installed product commands. |
 | Environment configuration | Source environment lookups in shipped Python/Node/Rust code and `hatch_build.py` | Names, direct lookup defaults and source references; documented browser-discovery constants are included. `XYG_ABI_TRACE_*` diagnostics and `CODSPEED_ENV` benchmark controls remain internal; the Rust SIMD kill switch is included. Build/development/export controls retain their actual scope; a raw lookup default is not a claim about every downstream effective behavior. |
 
 Rust environment inspection does not infer test-only ownership from directory or
@@ -164,3 +164,11 @@ The #46 partial candidate adds experimental temporal composition declarations
 and exact XYTM framing/compiler boundaries. Its preparation snapshot has689
 explicit review gaps. This is not a release freeze or catalog acceptance;
 [limitations and package blocker](../design/temporal-catalog.md) remain open.
+
+The #1125 local MCP server adds the installed `xyg` console script
+(`installedCli`: `xyg = "xyg._cli:main"`) and the optional `mcp` extra. The
+`xyg.mcp` subpackage is not re-exported from `xyg` and is not a root surface;
+its contract is the MCP tool/resource protocol in
+[mcp-server.md](../design/mcp-server.md), not a Python API. The regenerated
+snapshot changes only `installedCli` and provenance; it keeps 698 explicit
+review gaps and remains preparation, not a freeze.

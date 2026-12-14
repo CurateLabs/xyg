@@ -70,9 +70,10 @@ limits apply:
 - Viewers that block downloads make the modebar download menu do nothing
   ([#1124](https://github.com/CurateLabs/xyg/issues/1124)).
 
-Interactive charts inside Claude Desktop and ChatGPT Desktop through a local
-MCP server are tracked in
-[#1125](https://github.com/CurateLabs/xyg/issues/1125).
+The local MCP server shows this same static page inside Claude Desktop and
+ChatGPT Desktop: see [Desktop Chat Apps (MCP)](/docs/xy/integrations/desktop-chat-apps/)
+([#1125](https://github.com/CurateLabs/xyg/issues/1125)). Whether those apps'
+frames allow `wasm-unsafe-eval` is not yet verified.
 
 ## Related
 
