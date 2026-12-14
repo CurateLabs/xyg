@@ -18,6 +18,7 @@ import pathlib
 import re
 import struct
 import threading
+import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
@@ -49,14 +50,24 @@ _INLINE_WASM_REQUEST = "xyg_inline_wasm_request"
 _INLINE_WASM_REPLY = "xyg_inline_wasm"
 
 
+# A widget re-serves the ~1.9 MB module at most once per this many seconds, so
+# a misbehaving client cannot make the kernel resend it in a loop. A reloaded
+# page asks again after its own wait (`WIDGET_INLINE_WAIT_MS`, 15 s) and is
+# served then.
+_INLINE_WASM_RESERVE_SECONDS = 10.0
+
+
 @functools.lru_cache(maxsize=1)
 def _inline_wasm_artifact() -> "tuple[str, bytes, str] | None":
-    """(sha256, module bytes, classic worker source), or None when absent.
+    """(artifact digest, module bytes, classic worker source), or None.
 
     #1123: the comm-backed widget resolves Rust/WASM ticks through the same
-    embedded inline worker as a self-contained export. A source checkout
-    without the wasm32 artifact, or an artifact whose bytes do not match its
-    digest, yields None and the widget keeps failing closed for ticks.
+    embedded inline worker as a self-contained export. The artifact digest
+    covers the module digest and the worker source, so two XYG builds that
+    share a module but not a worker never share a browser cache entry. A source
+    checkout without the wasm32 artifact, or a malformed artifact or one whose
+    bytes do not match its digest, yields None and the widget keeps failing
+    closed for ticks.
     """
     from .export import _bundled_js
 
@@ -68,19 +79,27 @@ def _inline_wasm_artifact() -> "tuple[str, bytes, str] | None":
     match = _INLINE_WASM_ARTIFACT.match(body)
     if match is None:
         return None
-    digest, encoded, worker = (json.loads(group) for group in match.groups())
-    module = base64.b64decode(encoded, validate=True)
-    if hashlib.sha256(module).hexdigest() != digest or not worker:
+    try:
+        digest, encoded, worker = (json.loads(group) for group in match.groups())
+        module = base64.b64decode(encoded, validate=True)
+    except ValueError:  # JSONDecodeError and binascii.Error
         return None
-    return digest, module, worker
+    if not isinstance(worker, str) or not worker or hashlib.sha256(module).hexdigest() != digest:
+        return None
+    artifact = hashlib.sha256(
+        b"xyg-inline-wasm\0" + digest.encode() + b"\0" + worker.encode("utf-8")
+    ).hexdigest()
+    return artifact, module, worker
 
 
 def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     """Answer one tick-artifact request; True when `content` was one.
 
-    The browser asks once per page (keyed by digest, shared by every widget
-    model there), so the ~1.9 MB module crosses the comm as one raw binary
-    frame on first use instead of riding every widget's synced state.
+    The browser asks once per page (keyed by artifact digest, shared by every
+    widget model there), so the ~1.9 MB module crosses the comm as one raw
+    binary frame on first use instead of riding every widget's synced state.
+    Repeat requests to one widget within `_INLINE_WASM_RESERVE_SECONDS` are
+    dropped; the client retries after its wait.
     """
     if not isinstance(content, dict) or content.get("type") != _INLINE_WASM_REQUEST:
         return False
@@ -88,6 +107,11 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     if artifact is None or content.get("sha256") != artifact[0]:
         widget.send({"type": _INLINE_WASM_REPLY, "sha256": None})
         return True
+    now = time.monotonic()
+    served = getattr(widget, "_inline_wasm_served_at", None)
+    if served is not None and now - served < _INLINE_WASM_RESERVE_SECONDS:
+        return True
+    widget._inline_wasm_served_at = now
     digest, module, worker = artifact
     widget.send(
         {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},

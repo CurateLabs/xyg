@@ -86,7 +86,7 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
 function attachViewWasmTicks(
   view: ChartView & { _dispatchChartEvent?: Function },
   spec: { wasm_ticks?: unknown },
-  widgetInline: (() => Promise<InlineWasmArtifact>) | null,
+  widgetInline: WidgetInlineSource | null,
 ) {
   const assets = spec?.wasm_ticks as
     | { workerUrl?: unknown; worker_url?: unknown; wasm?: unknown }
@@ -113,15 +113,30 @@ function attachViewWasmTicks(
       // Until it arrives the axes stay failed-closed (no TypeScript ticks).
       let pending: Promise<InlineWasmArtifact>;
       try {
-        pending = widgetInline();
+        pending = widgetInline.request();
       } catch (cause) {
         fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
           cause instanceof Error ? cause.message : "inline tick artifact request failed");
         return;
       }
+      let settled = false;
+      // anywidget's model.send silently drops messages without a live comm
+      // (a notebook reopened without its kernel), and a kernel can die before
+      // replying. Report the failure after a bounded wait and re-ask through
+      // this view's own model; a later reply still attaches ticks.
+      const timer = setTimeout(() => {
+        if (settled || view._destroyed) return;
+        fail("XYG_WASM_UNAVAILABLE",
+          "the kernel has not served the inline Rust/WASM tick artifact; is the kernel running?");
+        widgetInline.retry();
+      }, WIDGET_INLINE_WAIT_MS);
       pending.then((artifact) => {
+        settled = true;
+        clearTimeout(timer);
         if (!view._destroyed) attachInlineTicks(view, artifact, fail, observer);
       }, (cause) => {
+        settled = true;
+        clearTimeout(timer);
         if (view._destroyed) return;
         fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
           cause instanceof Error ? cause.message : "inline tick artifact is unavailable");
@@ -176,67 +191,96 @@ function attachInlineTicks(
 
 // #1123 notebook widget delivery. anywidget imports this ESM once per widget
 // model, so module state is per model; the artifact cache lives on the page
-// global instead, keyed by digest, so one kernel reply serves every widget
-// model of the same XYG build on the page.
+// global instead, keyed by the kernel's artifact digest (module + worker
+// source), so one kernel reply serves every widget model of the same XYG build
+// on the page.
 type WidgetInlineEntry = {
   promise: Promise<InlineWasmArtifact>;
   resolve: (artifact: InlineWasmArtifact) => void;
   reject: (cause: unknown) => void;
-  requestedAt: number;
+  sentAt: number;
   settled: boolean;
+  listening: WeakSet<object>;
+  cleanups: Set<() => void>;
 };
-const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v1");
-// A request still unanswered after this long (its model closed, or the kernel
-// went away) may be re-sent by the next mounting widget; any reply settles it.
-const WIDGET_INLINE_RETRY_MS = 15_000;
+type WidgetInlineSource = { request: () => Promise<InlineWasmArtifact>; retry: () => void };
+const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v2");
+// How long a view waits before reporting `xy:wasm_ticks_error` and re-asking
+// through its own model. Requests younger than this are shared, not re-sent.
+const WIDGET_INLINE_WAIT_MS = 15_000;
 
-function widgetInlineSource(model: any): (() => Promise<InlineWasmArtifact>) | null {
+function settleWidgetInline(entry: WidgetInlineEntry) {
+  entry.settled = true;
+  for (const cleanup of entry.cleanups) cleanup();
+  entry.cleanups.clear();
+}
+
+function widgetInlineSource(model: any): WidgetInlineSource | null {
   const digest = model?.get?.("_inline_wasm");
   if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) return null;
-  return () => {
-    const owner = globalThis as { [WIDGET_INLINE_CACHE]?: Map<string, WidgetInlineEntry> };
-    const cache = owner[WIDGET_INLINE_CACHE] ??= new Map();
-    let entry = cache.get(digest);
-    if (entry && (entry.settled || Date.now() - entry.requestedAt < WIDGET_INLINE_RETRY_MS)) return entry.promise;
+  const owner = globalThis as { [WIDGET_INLINE_CACHE]?: Map<string, WidgetInlineEntry> };
+  const cache = () => owner[WIDGET_INLINE_CACHE] ??= new Map();
+  const entryFor = () => {
+    let entry = cache().get(digest);
     if (!entry) {
       let resolve!: WidgetInlineEntry["resolve"];
       let reject!: WidgetInlineEntry["reject"];
       const promise = new Promise<InlineWasmArtifact>((ok, no) => { resolve = ok; reject = no; });
-      entry = { promise, resolve, reject, requestedAt: 0, settled: false };
-      cache.set(digest, entry);
+      // Waiting views observe the promise; an unobserved rejection is not an error.
+      promise.catch(() => {});
+      entry = { promise, resolve, reject, sentAt: 0, settled: false, listening: new WeakSet(), cleanups: new Set() };
+      cache().set(digest, entry);
     }
-    const current = entry;
-    current.requestedAt = Date.now();
+    return entry;
+  };
+  // One reply listener per model per entry; any model's reply settles the
+  // entry and removes every listener registered for it.
+  const listen = (entry: WidgetInlineEntry) => {
+    if (entry.settled || entry.listening.has(model)) return;
+    entry.listening.add(model);
     const onReply = (content: any, buffers: any[]) => {
-      if (content?.type !== "xyg_inline_wasm") return;
-      model.off?.("msg:custom", onReply);
-      if (current.settled) return;
-      current.settled = true;
+      if (content?.type !== "xyg_inline_wasm" || entry.settled) return;
+      if (content.sha256 !== digest && content.sha256 !== null) return;
+      settleWidgetInline(entry);
       const raw = buffers?.[0];
       const bytes = raw instanceof DataView
         ? new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
         : raw instanceof ArrayBuffer ? new Uint8Array(raw.slice(0)) : null;
       if (content.sha256 !== digest || !bytes?.byteLength
           || typeof content.worker !== "string" || !content.worker) {
-        if (cache.get(digest) === current) cache.delete(digest);
-        current.reject(new XygWasmError("XYG_WASM_UNAVAILABLE",
+        if (cache().get(digest) === entry) cache().delete(digest);
+        entry.reject(new XygWasmError("XYG_WASM_UNAVAILABLE",
           "the kernel did not serve the inline Rust/WASM tick artifact this widget names"));
         return;
       }
-      current.resolve({ bytes, classicWorkerSource: content.worker });
+      entry.resolve({ bytes, classicWorkerSource: content.worker });
     };
     model.on("msg:custom", onReply);
+    entry.cleanups.add(() => model.off?.("msg:custom", onReply));
+  };
+  const send = (entry: WidgetInlineEntry) => {
+    listen(entry);
     try {
       model.send({ type: "xyg_inline_wasm_request", sha256: digest }, {}, []);
     } catch (cause) {
-      // No live comm (a reopened notebook without its kernel): the request
-      // stays retryable by a later mount and this view stays failed-closed.
-      model.off?.("msg:custom", onReply);
-      current.requestedAt = 0;
       throw new XygWasmError("XYG_WASM_UNAVAILABLE",
         cause instanceof Error ? cause.message : "no kernel comm to request the inline tick artifact");
     }
-    return current.promise;
+    entry.sentAt = Date.now();
+  };
+  return {
+    request: () => {
+      const entry = entryFor();
+      if (entry.settled) return entry.promise;
+      listen(entry);
+      if (!entry.sentAt || Date.now() - entry.sentAt >= WIDGET_INLINE_WAIT_MS) send(entry);
+      return entry.promise;
+    },
+    retry: () => {
+      const entry = cache().get(digest);
+      if (!entry || entry.settled || Date.now() - entry.sentAt < WIDGET_INLINE_WAIT_MS) return;
+      try { send(entry); } catch { /* the view already reported the failure */ }
+    },
   };
 }
 
