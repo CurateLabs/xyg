@@ -511,3 +511,78 @@ def test_export_resolving_after_destroy_adds_nothing(browser, tmp_path: Path) ->
         assert errors == []
     finally:
         context.close()
+
+
+def test_dialog_note_promises_only_what_the_dialog_offers(browser, tmp_path: Path) -> None:
+    path = _framed_page(tmp_path, _capture_view(_chart()), sandbox="allow-scripts")
+    context, page, errors, _console, _downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        note = frame.locator("[data-xy-export-dialog-note]")
+
+        def open_dialog(fmt: str, blob: str, name: str) -> None:
+            frame.evaluate(
+                f"() => window.__xygView._openExportDialog({json.dumps(fmt)}, {blob},"
+                f" {json.dumps(name)})"
+            )
+            frame.locator(f'[data-xy-export-dialog="{fmt}"]').wait_for(state="visible")
+
+        # Raster formats with no Copy button never promise one.
+        for fmt in ("jpeg", "webp"):
+            _click_export(frame, fmt)
+            frame.locator("[data-xy-export-offer-open]").click()
+            frame.locator(f'[data-xy-export-dialog="{fmt}"]').wait_for(state="visible")
+            assert frame.locator("[data-xy-export-copy]").count() == 0
+            assert "right-click or long-press the image" in note.inner_text()
+            assert "copy" not in note.inner_text().lower()
+            page.keyboard.press("Escape")
+        # PNG gets a Copy button where ClipboardItem exists, and says so.
+        _click_export(frame, "png")
+        frame.locator("[data-xy-export-offer-open]").click()
+        frame.locator('[data-xy-export-dialog="png"]').wait_for(state="visible")
+        has_copy = frame.locator('[data-xy-export-copy="png"]').count() == 1
+        assert ("copy it below" in note.inner_text()) == has_copy
+        page.keyboard.press("Escape")
+        # A skipped preview never points at an image that is not there.
+        huge = "new Blob([new Uint8Array(33 * 1024 * 1024)], {type: 'image/jpeg'})"
+        open_dialog("jpeg", huge, "huge.jpg")
+        assert frame.locator("[data-xy-export-preview]").count() == 0
+        assert "right-click" not in note.inner_text()
+        assert "no other way to save" in note.inner_text()
+        # A failed preview removes the image and rewrites the note.
+        open_dialog("svg", "new Blob(['<svg'], {type: 'image/svg+xml'})", "broken.svg")
+        frame.locator('[data-xy-export-status="preview-failed"]').wait_for(state="visible")
+        assert frame.locator("[data-xy-export-preview]").count() == 0
+        assert "right-click" not in note.inner_text()
+        assert "copy it below" in note.inner_text()
+        assert errors == []
+    finally:
+        context.close()
+
+
+def test_unreadable_export_text_is_not_blamed_on_the_clipboard(browser, tmp_path: Path) -> None:
+    path = _framed_page(tmp_path, _capture_view(_chart()), sandbox="allow-scripts")
+    context, page, errors, _console, _downloads = _open(browser, path)
+    try:
+        frame = _chart_frame(page, framed=True)
+        frame.evaluate(
+            """() => {
+              const blob = new Blob(["trace,name"], {type: "text/csv"});
+              blob.text = () => Promise.reject(new Error("unreadable"));
+              window.__xygView._openExportDialog("csv", blob, "broken.csv");
+            }"""
+        )
+        dialog = frame.locator('[data-xy-export-dialog="csv"]')
+        dialog.wait_for(state="visible")
+        status = dialog.locator("[data-xy-export-status]")
+        frame.locator('[data-xy-export-status="text-failed"]').wait_for(state="attached")
+        dialog.locator('[data-xy-export-copy="csv"]').click()
+        frame.wait_for_function(
+            "() => document.querySelector('[data-xy-export-status]').dataset.xyExportStatus"
+            " === 'text-failed' && /nothing was copied/.test("
+            "document.querySelector('[data-xy-export-status]').textContent)"
+        )
+        assert "clipboard" not in status.inner_text()
+        assert errors == []
+    finally:
+        context.close()
