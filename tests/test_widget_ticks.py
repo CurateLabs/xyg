@@ -113,6 +113,25 @@ def test_widget_serves_module_once_per_page_across_widgets() -> None:
         # Once the window passes, the page is served again.
         widget_module._inline_wasm_served[page] -= 60.0
         assert bytes(ask(second, page=page)[1][0]) == module
+        # At most 8 distinct pages are served per window, kernel-wide.
+        widget_module._inline_wasm_served.clear()
+        for index in range(8):
+            assert len(ask(first, page=f"{index:032x}")[1]) == 1
+        capped, buffers = ask(first, page="c" * 32)
+        assert buffers == [] and capped["throttled"] is True
+        # A failed module send is not recorded, so the page stays retryable.
+        widget_module._inline_wasm_served.clear()
+
+        def broken(msg, buffers=None):
+            raise RuntimeError("comm closed")
+
+        first.send = broken  # type: ignore[method-assign]
+        with pytest.raises(RuntimeError):
+            first._on_custom_msg(
+                first, {"type": "xyg_inline_wasm_request", "sha256": digest, "page": page}, []
+            )
+        assert widget_module._inline_wasm_served == {}
+        assert bytes(ask(first, page=page)[1][0]) == module
         # A digest this kernel cannot serve gets an explicit empty reply.
         assert ask(first, sha256="0" * 64) == ({"type": "xyg_inline_wasm", "sha256": None}, [])
     finally:
@@ -624,27 +643,34 @@ def test_garbled_retry_after_is_clamped_and_resends_are_not_stacked() -> None:
         async def requests():
             return await page.evaluate("window.sent[0].length")
 
+        async def reaches(count):
+            # Positive checks poll up to a bound instead of a fixed sleep.
+            await page.wait_for_function(f"window.sent[0].length >= {count}", timeout=3_000)
+            assert await requests() == count
+
+        # Everything below finishes well inside the view's own 15 s wait, so
+        # every extra request comes from a throttled re-send.
         assert await requests() == 1
         # Negative: clamped to 250 ms. Three replies leave one pending re-send.
         await throttle(-5, -5, -5)
-        await page.wait_for_timeout(900)
+        await reaches(2)
+        await page.wait_for_timeout(600)
         assert await requests() == 2
         # Non-numeric (a string, or JSON null for NaN): the 1 s default.
         await throttle("x")
-        await page.wait_for_timeout(500)
+        await page.wait_for_timeout(300)
         assert await requests() == 2
-        await page.wait_for_timeout(900)
-        assert await requests() == 3
+        await reaches(3)
         await throttle(None)
-        await page.wait_for_timeout(1_400)
-        assert await requests() == 4
+        await page.wait_for_timeout(300)
+        assert await requests() == 3
+        await reaches(4)
         # Huge: clamped to the 15 s wait, and replaced by a later short one.
         await throttle(1e9)
-        await page.wait_for_timeout(1_200)
+        await page.wait_for_timeout(3_000)
         assert await requests() == 4
         await throttle(-5)
-        await page.wait_for_timeout(900)
-        assert await requests() == 5
+        await reaches(5)
         assert await page.evaluate("window.tickErrors[0]") == []
 
     _journey(journey, widget)

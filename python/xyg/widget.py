@@ -55,9 +55,14 @@ _INLINE_WASM_REPLY = "xyg_inline_wasm"
 # (`page`), so a busy kernel answering N queued requests from one page sends
 # the module once and throttled replies (`retry_after`) to the rest, while a
 # reload or another tab (a new nonce) is served at once. Requests without a
-# usable nonce share one kernel-wide key, so a looping client cannot make the
-# kernel resend the module more than once per window.
+# usable nonce share one kernel-wide key, and at most `_INLINE_WASM_MAX_SERVES`
+# pages are served per window, so a looping client (with or without fresh
+# nonces) cannot make the kernel resend the module without bound. Each comm
+# message, module or throttled reply, reaches every frontend connected to the
+# kernel.
 _INLINE_WASM_RESERVE_SECONDS = 10.0
+# At most this many module serves (distinct pages) per window, kernel-wide.
+_INLINE_WASM_MAX_SERVES = 8
 _INLINE_WASM_PAGE = re.compile(r"[0-9a-f]{16,64}\Z")
 _inline_wasm_served: dict[str, float] = {}
 _inline_wasm_lock = threading.Lock()
@@ -123,10 +128,11 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
         ]:
             del _inline_wasm_served[stale]
         served = _inline_wasm_served.get(key)
-        if served is None:
-            _inline_wasm_served[key] = now
+        if served is None and len(_inline_wasm_served) >= _INLINE_WASM_MAX_SERVES:
+            # Too many distinct pages this window: wait for the oldest to expire.
+            served = min(_inline_wasm_served.values())
     if served is not None:
-        # This page was served moments ago (or the module is in flight to it):
+        # This page was served moments ago (or the kernel-wide cap is reached):
         # a small control reply naming when to ask again, rather than silence.
         widget.send(
             {
@@ -142,6 +148,9 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
         {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},
         buffers=[memoryview(module)],
     )
+    # Recorded only once the send succeeded, so a failed send stays retryable.
+    with _inline_wasm_lock:
+        _inline_wasm_served[key] = now
     return True
 
 
