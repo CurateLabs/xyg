@@ -24,7 +24,7 @@ byte-identical to the baseline (SHA-256
 | | before | after | change |
 |---|---:|---:|---:|
 | `xyg-wasm.wasm` | 1,885,379 | 1,885,379 | 0 |
-| same, gzip -9 | 785,923 | 785,923 | 0 |
+| same, Node zlib gzip level 9 (the embedded payload; `gzip -9` CLI gives 781,007) | 785,923 | 785,923 | 0 |
 | embedded gzip module (also the notebook comm buffer) | 1,885,379 (raw) | 785,923 | -58.3% |
 | `xyg-wasm-inline.js` | 2,537,988 | 1,073,183 | -57.7% |
 | 500-point line `to_html()` | 3,414,915 | 1,954,077 | -42.8% |
@@ -71,7 +71,7 @@ few milliseconds.
 `levers/runtime-rustc-opt-*.json` (via `measure.mjs`, 3 loads each) are the raw
 data.
 
-| lever | raw | gzip -9 | result |
+| lever | raw | Node zlib gzip level 9 | result |
 |---|---:|---:|---|
 | baseline: rustc O2/inline0 + Binaryen `-O3` | 1,885,379 | 785,923 | kept |
 | Binaryen `-Oz` | 1,847,604 | 789,975 | rejected: gzip **grows** 4 KB, and the inline payload is gzip |
