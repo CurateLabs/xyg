@@ -61,7 +61,11 @@ and [Benchmarks](/docs/xy/overview/benchmarks/) for scoped evidence.
   Line x values must continue monotonically, and encoded channel tails have
   validation constraints.
 - Already-exported HTML is a snapshot and does not follow later appends.
-- Linked views synchronize viewport axes, not selections or cross-filtering.
+- Linked views synchronize viewport axes, and selections with `link_select=True`;
+  cross-filtering of data needs a live host.
+- Default standalone HTML exports draw no axis tick labels
+  ([#1123](https://github.com/CurateLabs/xyg/issues/1123)). See
+  [Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/).
 - Facets support display/export and shared domains but not `Chart` append,
   pick, or Python-side range-selection methods.
 - Polar interaction currently consists of hover plus opt-in radial zoom about a

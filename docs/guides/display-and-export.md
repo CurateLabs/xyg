@@ -107,8 +107,11 @@ The browser modebar shows the client-safe subset (`png`, `jpeg`, `webp`,
 `svg`, `csv`) with the same filename, scale, background, and quality semantics
 as the Python exporters; `pdf`/`html` entries affect Python-side defaults
 only. `formats=[]` hides the download menu entirely. Standalone HTML exports
-keep the full download menu working without any Python kernel attached, and
-Native application payloads inherit the same spec-driven configuration. Explicit arguments
+keep the download menu working without any Python kernel attached; their CSV
+holds only the rows embedded in the file, and viewers that block downloads,
+such as chat artifacts, make the menu do nothing
+([#1124](https://github.com/CurateLabs/xyg/issues/1124)). Native application
+payloads inherit the same spec-driven configuration. Explicit arguments
 to `to_image()`/`write_image()` always override the declarative defaults.
 
 ## Standalone HTML
@@ -125,6 +128,11 @@ charts, with the narrower hover contract on polar charts, whose radial zoom is
 opt-in except on a wind rose—and
 built-in chart chrome. It does not need a browser or network connection at
 export time.
+
+Default HTML exports currently draw no axis tick labels
+([#1123](https://github.com/CurateLabs/xyg/issues/1123)). See
+[Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/) for
+what works in a standalone file and what needs a live host.
 
 Pass `custom_css=` to include author CSS for chrome classes and tokens in the
 exported document. Standalone HTML uses inline scripts and styles by design;
