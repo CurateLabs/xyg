@@ -111,36 +111,51 @@ function attachViewWasmTicks(
       // The comm-backed notebook widget has no embedded artifact; its kernel
       // serves the same checked module once per page over the binary comm.
       // Until it arrives the axes stay failed-closed (no TypeScript ticks).
-      let pending: Promise<InlineWasmArtifact>;
+      let done = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let unsubscribe = () => {};
+      const finish = () => { done = true; clearTimeout(timer); unsubscribe(); };
       try {
-        pending = widgetInline.request();
+        unsubscribe = widgetInline.subscribe((artifact) => {
+          finish();
+          if (!view._destroyed) attachInlineTicks(view, artifact, fail, observer);
+        }, (cause) => {
+          finish();
+          if (view._destroyed) return;
+          fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
+            cause instanceof Error ? cause.message : "inline tick artifact is unavailable");
+        });
       } catch (cause) {
+        finish();
         fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
           cause instanceof Error ? cause.message : "inline tick artifact request failed");
         return;
       }
-      let settled = false;
-      // anywidget's model.send silently drops messages without a live comm
-      // (a notebook reopened without its kernel), and a kernel can die before
-      // replying. Report the failure after a bounded wait and re-ask through
-      // this view's own model; a later reply still attaches ticks.
-      const timer = setTimeout(() => {
-        if (settled || view._destroyed) return;
-        fail("XYG_WASM_UNAVAILABLE",
-          "the kernel has not served the inline Rust/WASM tick artifact; is the kernel running?");
-        widgetInline.retry();
-      }, WIDGET_INLINE_WAIT_MS);
-      pending.then((artifact) => {
-        settled = true;
-        clearTimeout(timer);
-        if (!view._destroyed) attachInlineTicks(view, artifact, fail, observer);
-      }, (cause) => {
-        settled = true;
-        clearTimeout(timer);
-        if (view._destroyed) return;
-        fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
-          cause instanceof Error ? cause.message : "inline tick artifact is unavailable");
-      });
+      // anywidget's model.send drops messages silently without a live comm, a
+      // kernel can die before replying, and a busy kernel (Run All, a long
+      // cell) answers late. After the wait, report one recoverable
+      // XYG_WASM_ARTIFACT_PENDING and keep re-asking through this view's own
+      // model with bounded backoff; a later reply still attaches ticks.
+      let delay = WIDGET_INLINE_WAIT_MS;
+      let reported = false;
+      const arm = () => {
+        timer = setTimeout(() => {
+          if (done || view._destroyed) return;
+          if (!reported) {
+            reported = true;
+            fail("XYG_WASM_ARTIFACT_PENDING",
+              "the kernel has not yet served the inline Rust/WASM tick artifact (busy or not running); ticks attach when it does",
+              { recoverable: true, waitedMs: delay });
+          }
+          widgetInline.retry();
+          delay = Math.min(delay * 2, WIDGET_INLINE_MAX_WAIT_MS);
+          arm();
+        }, delay);
+      };
+      if (!done) arm();
+      // Drop the timer and this view's waiter when the view goes away.
+      const destroy = view.destroy.bind(view);
+      view.destroy = () => { finish(); destroy(); };
       return;
     }
     view._publishTickFailure?.();
@@ -194,25 +209,36 @@ function attachInlineTicks(
 // global instead, keyed by the kernel's artifact digest (module + worker
 // source), so one kernel reply serves every widget model of the same XYG build
 // on the page.
+type WidgetInlineWaiter = { ok: (artifact: InlineWasmArtifact) => void; no: (cause: unknown) => void };
 type WidgetInlineEntry = {
-  promise: Promise<InlineWasmArtifact>;
-  resolve: (artifact: InlineWasmArtifact) => void;
-  reject: (cause: unknown) => void;
-  sentAt: number;
   settled: boolean;
+  artifact: InlineWasmArtifact | null;
+  waiters: Set<WidgetInlineWaiter>;
+  // Request time per model: a dead model's request never suppresses another
+  // model's own retry.
+  sentAt: WeakMap<object, number>;
+  lastSent: number;
   listening: WeakSet<object>;
   cleanups: Set<() => void>;
 };
-type WidgetInlineSource = { request: () => Promise<InlineWasmArtifact>; retry: () => void };
-const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v2");
-// How long a view waits before reporting `xy:wasm_ticks_error` and re-asking
-// through its own model. Requests younger than this are shared, not re-sent.
+type WidgetInlineSource = {
+  subscribe: (ok: WidgetInlineWaiter["ok"], no: WidgetInlineWaiter["no"]) => () => void;
+  retry: () => void;
+};
+const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v3");
+// A view waits this long before reporting a recoverable pending error and
+// re-asking through its own model; it then backs off to the maximum.
 const WIDGET_INLINE_WAIT_MS = 15_000;
+const WIDGET_INLINE_MAX_WAIT_MS = 120_000;
 
-function settleWidgetInline(entry: WidgetInlineEntry) {
+function settleWidgetInline(entry: WidgetInlineEntry, artifact: InlineWasmArtifact | null, cause?: unknown) {
   entry.settled = true;
+  entry.artifact = artifact;
   for (const cleanup of entry.cleanups) cleanup();
   entry.cleanups.clear();
+  const waiters = [...entry.waiters];
+  entry.waiters.clear();
+  for (const waiter of waiters) artifact ? waiter.ok(artifact) : waiter.no(cause);
 }
 
 function widgetInlineSource(model: any): WidgetInlineSource | null {
@@ -223,40 +249,11 @@ function widgetInlineSource(model: any): WidgetInlineSource | null {
   const entryFor = () => {
     let entry = cache().get(digest);
     if (!entry) {
-      let resolve!: WidgetInlineEntry["resolve"];
-      let reject!: WidgetInlineEntry["reject"];
-      const promise = new Promise<InlineWasmArtifact>((ok, no) => { resolve = ok; reject = no; });
-      // Waiting views observe the promise; an unobserved rejection is not an error.
-      promise.catch(() => {});
-      entry = { promise, resolve, reject, sentAt: 0, settled: false, listening: new WeakSet(), cleanups: new Set() };
+      entry = { settled: false, artifact: null, waiters: new Set(), sentAt: new WeakMap(),
+        lastSent: 0, listening: new WeakSet(), cleanups: new Set() };
       cache().set(digest, entry);
     }
     return entry;
-  };
-  // One reply listener per model per entry; any model's reply settles the
-  // entry and removes every listener registered for it.
-  const listen = (entry: WidgetInlineEntry) => {
-    if (entry.settled || entry.listening.has(model)) return;
-    entry.listening.add(model);
-    const onReply = (content: any, buffers: any[]) => {
-      if (content?.type !== "xyg_inline_wasm" || entry.settled) return;
-      if (content.sha256 !== digest && content.sha256 !== null) return;
-      settleWidgetInline(entry);
-      const raw = buffers?.[0];
-      const bytes = raw instanceof DataView
-        ? new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
-        : raw instanceof ArrayBuffer ? new Uint8Array(raw.slice(0)) : null;
-      if (content.sha256 !== digest || !bytes?.byteLength
-          || typeof content.worker !== "string" || !content.worker) {
-        if (cache().get(digest) === entry) cache().delete(digest);
-        entry.reject(new XygWasmError("XYG_WASM_UNAVAILABLE",
-          "the kernel did not serve the inline Rust/WASM tick artifact this widget names"));
-        return;
-      }
-      entry.resolve({ bytes, classicWorkerSource: content.worker });
-    };
-    model.on("msg:custom", onReply);
-    entry.cleanups.add(() => model.off?.("msg:custom", onReply));
   };
   const send = (entry: WidgetInlineEntry) => {
     listen(entry);
@@ -266,20 +263,68 @@ function widgetInlineSource(model: any): WidgetInlineSource | null {
       throw new XygWasmError("XYG_WASM_UNAVAILABLE",
         cause instanceof Error ? cause.message : "no kernel comm to request the inline tick artifact");
     }
-    entry.sentAt = Date.now();
+    entry.sentAt.set(model, entry.lastSent = Date.now());
+  };
+  // One reply listener per model per entry; any model's reply settles the
+  // entry and removes every listener and pending re-send registered for it.
+  const listen = (entry: WidgetInlineEntry) => {
+    if (entry.settled || entry.listening.has(model)) return;
+    entry.listening.add(model);
+    const onReply = (content: any, buffers: any[]) => {
+      if (content?.type !== "xyg_inline_wasm" || entry.settled) return;
+      if (content.sha256 !== digest && content.sha256 !== null) return;
+      if (content.throttled === true) {
+        // The kernel served this widget moments ago (another tab, a reload):
+        // ask again once its re-serve window has passed.
+        const after = Math.min(Math.max(Number(content.retry_after) * 1000 || 0, 250), WIDGET_INLINE_WAIT_MS);
+        const resend = setTimeout(() => {
+          entry.cleanups.delete(cancel);
+          if (!entry.settled) { try { send(entry); } catch { /* the view's wait reports it */ } }
+        }, after);
+        const cancel = () => clearTimeout(resend);
+        entry.cleanups.add(cancel);
+        return;
+      }
+      const raw = buffers?.[0];
+      const bytes = raw instanceof DataView
+        ? new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+        : raw instanceof ArrayBuffer ? new Uint8Array(raw.slice(0)) : null;
+      if (content.sha256 !== digest || !bytes?.byteLength
+          || typeof content.worker !== "string" || !content.worker) {
+        if (cache().get(digest) === entry) cache().delete(digest);
+        settleWidgetInline(entry, null, new XygWasmError("XYG_WASM_UNAVAILABLE",
+          "the kernel did not serve the inline Rust/WASM tick artifact this widget names"));
+        return;
+      }
+      settleWidgetInline(entry, { bytes, classicWorkerSource: content.worker });
+    };
+    model.on("msg:custom", onReply);
+    entry.cleanups.add(() => model.off?.("msg:custom", onReply));
   };
   return {
-    request: () => {
+    subscribe: (ok, no) => {
       const entry = entryFor();
-      if (entry.settled) return entry.promise;
+      if (entry.settled && entry.artifact) {
+        const artifact = entry.artifact;
+        queueMicrotask(() => ok(artifact));
+        return () => {};
+      }
+      const waiter = { ok, no };
+      entry.waiters.add(waiter);
       listen(entry);
-      if (!entry.sentAt || Date.now() - entry.sentAt >= WIDGET_INLINE_WAIT_MS) send(entry);
-      return entry.promise;
+      // Share a recent request from any model; this view re-asks through its
+      // own model after its wait if that request goes unanswered.
+      if (!entry.lastSent || Date.now() - entry.lastSent >= WIDGET_INLINE_WAIT_MS) {
+        try { send(entry); } catch (cause) { entry.waiters.delete(waiter); throw cause; }
+      }
+      return () => { entry.waiters.delete(waiter); };
     },
     retry: () => {
       const entry = cache().get(digest);
-      if (!entry || entry.settled || Date.now() - entry.sentAt < WIDGET_INLINE_WAIT_MS) return;
-      try { send(entry); } catch { /* the view already reported the failure */ }
+      if (!entry || entry.settled) return;
+      const own = entry.sentAt.get(model) ?? 0;
+      if (Date.now() - own < WIDGET_INLINE_WAIT_MS) return;
+      try { send(entry); } catch { /* the view already reported the wait */ }
     },
   };
 }

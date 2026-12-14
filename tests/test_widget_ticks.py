@@ -81,11 +81,17 @@ def test_widget_serves_module_as_one_binary_buffer() -> None:
         msg, buffers = sent[0]
         assert msg == {"type": "xyg_inline_wasm", "sha256": digest, "worker": worker}
         assert len(buffers) == 1 and bytes(buffers[0]) == module
-        # A repeat request inside the re-serve window is dropped: a looping
-        # client cannot make the kernel resend the module.
+        # A repeat request inside the re-serve window gets a module-less
+        # throttled reply: a looping client cannot make the kernel resend the
+        # module, and a reload or second tab learns when to ask again.
         sent.clear()
         widget._on_custom_msg(widget, {"type": "xyg_inline_wasm_request", "sha256": digest}, [])
-        assert sent == []
+        assert len(sent) == 1
+        throttled, buffers = sent[0]
+        assert buffers == []
+        assert throttled["throttled"] is True and throttled["sha256"] == digest
+        assert 0 < throttled["retry_after"] <= 10
+        sent.clear()
         widget._inline_wasm_served_at -= 60.0
         widget._on_custom_msg(widget, {"type": "xyg_inline_wasm_request", "sha256": digest}, [])
         assert len(sent) == 1 and bytes(sent[0][1][0]) == module
@@ -298,97 +304,190 @@ def test_default_widget_paints_rust_ticks_that_follow_zoom(tmp_path) -> None:
     assert replies == [1]
 
 
-@requires_inline_wasm
-def test_widget_without_live_kernel_reports_tick_error_then_recovers() -> None:
-    """anywidget drops sends without a live comm; the view must not wait silently."""
+# Harness for wait/retry journeys: each mount is one widget model with its own
+# copy of the client ESM. A "live" model routes sends to its Python widget; a
+# "dead" one drops them, as anywidget does without a live comm.
+_MOUNT_MODEL = """async ([index, spec, bufs, digest, live]) => {
+  const {render} = await import(`https://xyg.test/client.js?model=${index}-${Math.random()}`);
+  const decode = (b) => new DataView(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+  const listeners = new Set();
+  window.deliver ??= {}; window.sent ??= {}; window.tickErrors ??= {}; window.roots ??= {};
+  window.sent[index] = []; window.tickErrors[index] = [];
+  window.deliver[index] = (msg, bs) => { for (const cb of [...listeners]) cb(msg, bs.map(decode)); };
+  const el = document.createElement("div");
+  el.style.cssText = "width:520px;height:340px";
+  document.body.appendChild(el);
+  el.addEventListener("xy:wasm_ticks_error", (e) => window.tickErrors[index].push(e.detail));
+  window.roots[index] = el;
+  render({el, model: {
+    get: (k) => k === "spec" ? spec : k === "buffers" ? bufs.map(decode) : k === "_inline_wasm" ? digest : undefined,
+    on: (k, cb) => { if (k === "msg:custom") listeners.add(cb); },
+    off: (k, cb) => listeners.delete(cb),
+    send: (msg) => { window.sent[index].push(msg.type); if (live) window.hostSend(index, msg); },
+  }});
+}"""
+
+_STATE = "(i) => window.roots[i].querySelector('[data-xy-tick-state]')?.dataset.xyTickState"
+
+
+async def _browser_session(playwright_api, chromium, journey):
+    async with playwright_api.async_playwright() as playwright:
+        browser = await playwright.chromium.launch(
+            executable_path=chromium,
+            args=[
+                "--no-sandbox",
+                "--use-gl=angle",
+                "--use-angle=swiftshader",
+                "--enable-unsafe-swiftshader",
+            ],
+        )
+        try:
+            page = await browser.new_page(viewport={"width": 1100, "height": 900})
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+
+            async def serve(route):
+                if route.request.url.startswith("https://xyg.test/client.js"):
+                    await route.fulfill(
+                        body=(_STATIC / "index.js").read_text(encoding="utf-8"),
+                        content_type="text/javascript",
+                    )
+                elif route.request.url == "https://xyg.test/":
+                    await route.fulfill(
+                        body="<!doctype html><body></body>", content_type="text/html"
+                    )
+                else:
+                    await route.abort()
+
+            await page.route("**/*", serve)
+            widgets: dict[int, FigureWidget] = {}
+            served: list[dict] = []
+            tasks: list[asyncio.Task] = []
+
+            def host_send(index, msg):
+                widgets[index]._on_custom_msg(widgets[index], msg, [])
+
+            await page.expose_function("hostSend", host_send)
+
+            async def mount(index: int, widget: FigureWidget, *, live: bool) -> None:
+                widgets[index] = widget
+
+                def send(msg, buffers=None, index=index):
+                    if msg.get("type") == "xyg_inline_wasm":
+                        served.append({**msg, "buffers": len(buffers or []), "to": index})
+                    encoded = [base64.b64encode(bytes(b)).decode() for b in buffers or []]
+                    tasks.append(
+                        asyncio.create_task(
+                            page.evaluate(
+                                "([i, msg, bufs]) => window.deliver[i](msg, bufs)",
+                                [index, msg, encoded],
+                            )
+                        )
+                    )
+
+                widget.send = send  # type: ignore[method-assign]
+                buffers = [base64.b64encode(bytes(b)).decode() for b in widget.buffers]
+                await page.evaluate(
+                    _MOUNT_MODEL, [index, widget.spec, buffers, widget._inline_wasm, live]
+                )
+
+            await page.goto("https://xyg.test/")
+            await journey(page, mount, served)
+            await asyncio.gather(*tasks)
+            assert not errors, errors
+        finally:
+            await browser.close()
+
+
+def _journey_prerequisites():
     chromium = find_chromium()
     if chromium is None:
         pytest.skip("Chromium not available")
-    playwright_api = pytest.importorskip("playwright.async_api")
+    return chromium, pytest.importorskip("playwright.async_api")
+
+
+@requires_inline_wasm
+def test_widget_without_live_kernel_reports_recoverable_wait_then_recovers() -> None:
+    """anywidget drops sends without a live comm; the view must not wait silently."""
+    chromium, playwright_api = _journey_prerequisites()
     digest, module, worker = _inline_wasm_artifact()  # type: ignore[misc]
     widget = _line_widget()
 
-    async def run() -> None:
-        async with playwright_api.async_playwright() as playwright:
-            browser = await playwright.chromium.launch(
-                executable_path=chromium,
-                args=[
-                    "--no-sandbox",
-                    "--use-gl=angle",
-                    "--use-angle=swiftshader",
-                    "--enable-unsafe-swiftshader",
-                ],
-            )
-            try:
-                page = await browser.new_page(viewport={"width": 800, "height": 500})
-                errors: list[str] = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-
-                async def serve(route):
-                    if route.request.url.startswith("https://xyg.test/client.js"):
-                        await route.fulfill(
-                            body=(_STATIC / "index.js").read_text(encoding="utf-8"),
-                            content_type="text/javascript",
-                        )
-                    elif route.request.url == "https://xyg.test/":
-                        await route.fulfill(
-                            body="<!doctype html><body></body>", content_type="text/html"
-                        )
-                    else:
-                        await route.abort()
-
-                await page.route("**/*", serve)
-                await page.goto("https://xyg.test/")
-                buffers = [base64.b64encode(bytes(b)).decode() for b in widget.buffers]
-                await page.evaluate(
-                    """async ([spec, bufs, digest]) => {
-                      const {render} = await import("https://xyg.test/client.js");
-                      const decode = (b) => new DataView(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
-                      const listeners = new Set();
-                      window.sent = []; window.tickErrors = [];
-                      window.deliver = (msg, bufs) => { for (const cb of [...listeners]) cb(msg, bufs.map(decode)); };
-                      const el = document.createElement("div");
-                      el.style.cssText = "width:520px;height:340px";
-                      document.body.appendChild(el);
-                      el.addEventListener("xy:wasm_ticks_error", (e) => window.tickErrors.push(e.detail.code));
-                      window.root = el;
-                      render({el, model: {
-                        get: (k) => k === "spec" ? spec : k === "buffers" ? bufs.map(decode) : k === "_inline_wasm" ? digest : undefined,
-                        on: (k, cb) => { if (k === "msg:custom") listeners.add(cb); },
-                        off: (k, cb) => listeners.delete(cb),
-                        // No live comm: like ipywidgets, the send is silently dropped.
-                        send: (msg) => { window.sent.push(msg.type); },
-                      }});
-                    }""",
-                    [widget.spec, buffers, digest],
-                )
-                await page.wait_for_function("window.tickErrors.length > 0", timeout=25_000)
-                state = await page.evaluate(
-                    "[window.tickErrors, window.sent, "
-                    "window.root.querySelector('[data-xy-tick-state]').dataset.xyTickState]"
-                )
-                assert state[0] == ["XYG_WASM_UNAVAILABLE"]
-                # The first request plus one retry through the view's own model.
-                assert state[1] == ["xyg_inline_wasm_request", "xyg_inline_wasm_request"]
-                assert state[2] == "failed-closed"
-                # A kernel that comes back and answers still attaches Rust ticks.
-                await page.evaluate(
-                    "([msg, bufs]) => window.deliver(msg, bufs)",
-                    [
-                        {"type": "xyg_inline_wasm", "sha256": digest, "worker": worker},
-                        [base64.b64encode(module).decode()],
-                    ],
-                )
-                await page.wait_for_function(
-                    "window.root.querySelector('[data-xy-tick-state]').dataset.xyTickState"
-                    " === 'rust-wasm'",
-                    timeout=20_000,
-                )
-                assert not errors, errors
-            finally:
-                await browser.close()
+    async def journey(page, mount, served):
+        await mount(0, widget, live=False)
+        await page.wait_for_function("window.tickErrors[0].length > 0", timeout=25_000)
+        details, sent, state = await page.evaluate(
+            "[window.tickErrors[0], window.sent[0], (" + _STATE + ")(0)]"
+        )
+        assert [d["code"] for d in details] == ["XYG_WASM_ARTIFACT_PENDING"]
+        assert details[0]["diagnostics"]["recoverable"] is True
+        # The first request plus one retry through the view's own model.
+        assert sent == ["xyg_inline_wasm_request", "xyg_inline_wasm_request"]
+        assert state == "failed-closed"
+        # A kernel that comes back and answers still attaches Rust ticks.
+        await page.evaluate(
+            "([msg, bufs]) => window.deliver[0](msg, bufs)",
+            [
+                {"type": "xyg_inline_wasm", "sha256": digest, "worker": worker},
+                [base64.b64encode(module).decode()],
+            ],
+        )
+        await page.wait_for_function("(" + _STATE + ")(0) === 'rust-wasm'", timeout=20_000)
 
     try:
-        asyncio.run(run())
+        asyncio.run(_browser_session(playwright_api, chromium, journey))
+    finally:
+        widget.close()
+
+
+@requires_inline_wasm
+def test_dead_model_request_cannot_suppress_live_model_retry() -> None:
+    """A dead model's request is shared at first, but the live model re-asks itself."""
+    chromium, playwright_api = _journey_prerequisites()
+    dead, live = _line_widget(), _line_widget()
+
+    async def journey(page, mount, served):
+        await mount(0, dead, live=False)
+        await mount(1, live, live=True)
+        # The live model shares the dead model's fresh request, then re-asks
+        # through its own comm after its wait; both views attach.
+        await page.wait_for_function(
+            "[0, 1].every((i) => (" + _STATE + ")(i) === 'rust-wasm')", timeout=40_000
+        )
+        sent = await page.evaluate("window.sent")
+        # The dead model may retry through itself (its wait ends first); that
+        # never suppresses the live model, which sends exactly once and is served.
+        assert sent["0"] in (["xyg_inline_wasm_request"], ["xyg_inline_wasm_request"] * 2)
+        assert sent["1"] == ["xyg_inline_wasm_request"]
+        assert [(msg["to"], msg["buffers"]) for msg in served] == [(1, 1)]
+
+    try:
+        asyncio.run(_browser_session(playwright_api, chromium, journey))
+    finally:
+        dead.close()
+        live.close()
+
+
+@requires_inline_wasm
+def test_reload_inside_reserve_window_is_throttled_then_served() -> None:
+    """A second page asking within the kernel's re-serve window waits retry_after."""
+    chromium, playwright_api = _journey_prerequisites()
+    widget = _line_widget()
+
+    async def journey(page, mount, served):
+        await mount(0, widget, live=True)
+        await page.wait_for_function("(" + _STATE + ")(0) === 'rust-wasm'", timeout=20_000)
+        # A reload starts with an empty page cache and the same widget model.
+        await page.goto("https://xyg.test/")
+        await mount(0, widget, live=True)
+        await page.wait_for_function("(" + _STATE + ")(0) === 'rust-wasm'", timeout=20_000)
+        assert await page.evaluate("window.tickErrors[0]") == []
+        kinds = [
+            ("throttled" if msg.get("throttled") else "module", msg["buffers"]) for msg in served
+        ]
+        assert kinds == [("module", 1), ("throttled", 0), ("module", 1)]
+
+    try:
+        asyncio.run(_browser_session(playwright_api, chromium, journey))
     finally:
         widget.close()

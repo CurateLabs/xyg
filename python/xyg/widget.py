@@ -51,9 +51,9 @@ _INLINE_WASM_REPLY = "xyg_inline_wasm"
 
 
 # A widget re-serves the ~1.9 MB module at most once per this many seconds, so
-# a misbehaving client cannot make the kernel resend it in a loop. A reloaded
-# page asks again after its own wait (`WIDGET_INLINE_WAIT_MS`, 15 s) and is
-# served then.
+# a misbehaving client cannot make the kernel resend it in a loop. A request
+# inside the window (a reload, a second tab) gets a throttled reply with
+# `retry_after`, which the client honors.
 _INLINE_WASM_RESERVE_SECONDS = 10.0
 
 
@@ -98,8 +98,8 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     The browser asks once per page (keyed by artifact digest, shared by every
     widget model there), so the ~1.9 MB module crosses the comm as one raw
     binary frame on first use instead of riding every widget's synced state.
-    Repeat requests to one widget within `_INLINE_WASM_RESERVE_SECONDS` are
-    dropped; the client retries after its wait.
+    Repeat requests to one widget within `_INLINE_WASM_RESERVE_SECONDS` get a
+    module-less throttled reply with `retry_after` seconds.
     """
     if not isinstance(content, dict) or content.get("type") != _INLINE_WASM_REQUEST:
         return False
@@ -110,6 +110,16 @@ def _reply_inline_wasm(widget: Any, content: Any) -> bool:
     now = time.monotonic()
     served = getattr(widget, "_inline_wasm_served_at", None)
     if served is not None and now - served < _INLINE_WASM_RESERVE_SECONDS:
+        # A second tab or a reload inside the window gets a small throttled
+        # reply naming when to ask again, rather than silence.
+        widget.send(
+            {
+                "type": _INLINE_WASM_REPLY,
+                "sha256": artifact[0],
+                "throttled": True,
+                "retry_after": round(_INLINE_WASM_RESERVE_SECONDS - (now - served), 3),
+            }
+        )
         return True
     widget._inline_wasm_served_at = now
     digest, module, worker = artifact
