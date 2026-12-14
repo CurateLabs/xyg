@@ -60,7 +60,7 @@ rather than every row. As a guide, a 500-point line chart is about 0.9 MB, a
 
 A static page runs under its own offline security policy, which also suits
 sandboxed viewers such as Claude artifacts: it loads nothing from the network
-and uses only inline scripts, WebGL2, and Blob workers. Two limits apply:
+and uses only inline scripts, WebGL2, and Blob workers. These limits apply:
 
 - Axis tick labels are missing from default exports until
   [#1123](https://github.com/CurateLabs/xyg/issues/1123) ships. The

@@ -22,8 +22,8 @@ apps).
   `python/xyg/channel.py` `handle_message`, and Node hosts
   (`packages/xy-node`). Message kinds: `view`, `density_view`, `legend_toggle`,
   `pick`, `click`, `view_change`, `select`, `select_polygon`, `select_clear`,
-  `animation_start`, `animation_end`,
-  plus `chunked_frame` and append for the widget.
+  `animation_start`, `animation_end`, plus the widget's chunked-frame
+  generation (`chunked_frame` field) and append tail uploads.
 - **Hosted static page**: a static page whose `wasm_ticks` names same-origin
   Worker/WASM URLs (`to_html(path, wasm_ticks=True)` sidecars or a URL
   mapping). It needs a static file server but no Python process.
@@ -38,14 +38,14 @@ or skipped.
 | --- | --- | --- | --- |
 | Pan/zoom/reset, view history, `applyState` | full | + `on_view_change`, `set_view` | `57_viewstate.ts`; view-state.md §5 |
 | Decimated line zoom detail | shipped rows only | `view` re-decimates the window | `54_kernel.ts`; `channel.py` `view` |
-| Axis ticks/labels | **none** by default (fail closed, `data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`); full with hosted `wasm_ticks`; never in facet pages | **none** by default; full with served `widget(wasm_ticks=...)` (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`; api/browser-wasm.md "Dynamic viewport ticks"; #1123 |
+| Axis ticks/labels | **none** by default except Rust-scene colorbar ticks (fail closed, `data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`); full with hosted `wasm_ticks`; never in facet pages | **none** by default; full with served `widget(wasm_ticks=...)` (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`; api/browser-wasm.md "Dynamic viewport ticks"; #1123 |
 | Hover readout | f32-decoded embedded values; no density hover | `pick` gives exact f64 (`exact: true`), `on_hover` | `52_tooltip.ts`; api/interaction.md §7 |
 | Click | DOM `xy:click` | `on_click` with exact row | `53_interaction.ts`; `channel.py` `click` |
 | Legend toggle | trace + category rows; density category hides sample overlay only | masked density re-bin | api/interaction.md legend section |
 | Box/lasso selection | embedded CPU columns, `xy:select`; none on density | canonical indices, `on_select(Selection)` | `53_interaction.ts`; `channel.py` `select*` |
 | `link_group` axes, facet `link_select` | same-origin documents via `BroadcastChannel` (api/interaction.md §4) | + application cross-filtering via callbacks; widget filter-session transport open under #112 | `50_chartview.ts` `_initLinkedCharts` |
 | Density drill-down | home grid over all rows + `DENSITY_SAMPLE_TARGET` (8,192) sample; inline WASM re-bins the sample only, badged; missing inline artifact keeps the overview | `density_view` re-aggregates all rows, drills to exact points | `export.py`; `config.py`; `49_wasm_density.ts`; api/browser-wasm.md inline density |
-| Chunked native viewport | absent | `chunked_frame` | chunked-native-viewport.md |
+| Chunked native viewport | absent | chunked frames (`chunked_frame` generation field) | chunked-native-viewport.md |
 | `append()` streaming | absent (snapshot) | incremental tails | `60_entries.ts`; append smoke |
 | Animation | full | + animation callbacks | animation.md §4, §6 |
 | Keyboard traversal, aria-live readout | full | exact readout values | api/interaction.md §8 |
