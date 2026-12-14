@@ -38,9 +38,11 @@ its acceptance remains gated by #108.
   is unverified). The kernel sends the checked
   WebAssembly module (about 1.9 MB) once per page over the widget comm as one
   binary buffer, shared by every widget on that page; it is not stored in
-  widget state or saved notebooks. A notebook reopened without its kernel
-  shows no ticks and reports `xy:wasm_ticks_error` after 15 s, until the cell
-  is re-run.
+  widget state or saved notebooks. If the kernel has not answered within
+  15 s (it is busy running cells, or saved widget state was reopened without
+  a kernel), the widget emits one recoverable `xy:wasm_ticks_error` with code
+  `XYG_WASM_ARTIFACT_PENDING` and keeps asking; ticks appear when the kernel
+  answers.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

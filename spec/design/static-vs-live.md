@@ -39,7 +39,7 @@ or skipped.
 | --- | --- | --- | --- |
 | Pan/zoom/reset, view history, `applyState` | full | + `on_view_change`, `set_view` | `57_viewstate.ts`; view-state.md §5 |
 | Decimated line zoom detail | shipped rows only | `view` re-decimates the window | `54_kernel.ts`; `channel.py` `view` |
-| Axis ticks/labels | full: Rust/WASM ticks through the embedded inline worker, following pan/zoom (#1123); fail closed (`data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`) only when the artifact is missing or the host CSP lacks `wasm-unsafe-eval` | full: the comm-backed widget receives the same checked module from its kernel once per page and runs the same inline worker (#1123); fails closed until the reply; with no live kernel it reports `xy:wasm_ticks_error` after 15 s. Served `widget(wasm_ticks=...)` keeps the module Worker route (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`, `widgetInlineSource`; `wasm_inline_worker.ts` tick lane; api/browser-wasm.md "Dynamic viewport ticks"; `tests/test_offline_ticks.py`; `tests/test_widget_ticks.py`; `scripts/widget_ticks_notebook_smoke.mjs` |
+| Axis ticks/labels | full: Rust/WASM ticks through the embedded inline worker, following pan/zoom (#1123); fail closed (`data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`) only when the artifact is missing or the host CSP lacks `wasm-unsafe-eval` | full: the comm-backed widget receives the same checked module from its kernel once per page and runs the same inline worker (#1123); fails closed until the reply; a reply delayed past 15 s (a busy kernel, or no live kernel when saved widget state is reopened) reports one recoverable `xy:wasm_ticks_error` (`XYG_WASM_ARTIFACT_PENDING`) and ticks attach when the reply arrives. Served `widget(wasm_ticks=...)` keeps the module Worker route (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`, `widgetInlineSource`; `wasm_inline_worker.ts` tick lane; api/browser-wasm.md "Dynamic viewport ticks"; `tests/test_offline_ticks.py`; `tests/test_widget_ticks.py`; `scripts/widget_ticks_notebook_smoke.mjs` |
 | Hover readout | f32-decoded embedded values; no density hover | `pick` gives exact f64 (`exact: true`), `on_hover` | `52_tooltip.ts`; api/interaction.md §7 |
 | Click | DOM `xy:click` | `on_click` with exact row | `53_interaction.ts`; `channel.py` `click` |
 | Legend toggle | trace + category rows; density category hides sample overlay only | masked density re-bin | api/interaction.md legend section |
@@ -79,7 +79,9 @@ of the same XYG build on that page reuses the cached reply, so the cost is
 about 2 MB per page (per JupyterLab window or Notebook 7 browser tab, verified
 with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8; VS Code notebooks use the
 same anywidget path but are unverified), not per widget, and nothing is added
-to saved notebooks. A widget re-serves the module at most once per 10 s. Each
+to saved notebooks. A widget re-serves the module at most once per 10 s; a
+reload or second tab inside that window gets a throttled reply and asks again
+after `retry_after`. Each
 widget model then compiles the module in its own Worker (anywidget imports the
 client once per model), which costs compile time and Worker memory per widget
 rather than transfer. Delivery through a shared widget model trait was

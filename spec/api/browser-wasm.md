@@ -237,19 +237,28 @@ and the widget fails closed. `render` asks for the artifact with one
 the optimized module as one raw binary comm buffer (no base64, no JSON
 numbers). The browser caches the reply on the page global, keyed by artifact
 digest, so every widget model of that XYG build on the page shares one
-transfer; concurrent mounts share the in-flight request, and any model's reply
-settles it and removes every waiting reply listener. A widget re-serves the
-module at most once per 10 s; repeat requests inside that window are dropped.
-Each widget model starts one inline tick Worker, shared by that model's views,
+transfer. A mount shares any request sent by any model in the last 15 s;
+request times are tracked per model, so a request through a dead comm never
+suppresses another model's own retry. Any model's reply settles the entry and
+removes every waiting reply listener and pending re-send. A widget re-serves
+the module at most once per 10 s; a request inside that window (a reload, a
+second tab) gets a module-less `{"throttled": true, "retry_after": s}` reply
+and the client asks again after `retry_after` (clamped to 0.25..15 s). Each
+widget model starts one inline tick Worker, shared by that model's views,
 because anywidget imports the client ESM once per model and Worker instances
 cannot cross module instances. Until the reply arrives the axes paint no
-ticks. anywidget drops sends silently without a live comm (a notebook reopened
-without its kernel), and a kernel can die before replying, so a view still
-waiting after 15 s dispatches `xy:wasm_ticks_error` (`XYG_WASM_UNAVAILABLE`)
-and re-sends the request through its own model when the shared request is at
-least 15 s old; a later reply still attaches ticks. A reply naming no digest
-(the kernel has no matching artifact) rejects the entry, fails the waiting
-views closed, and leaves later mounts free to ask again.
+ticks. anywidget drops sends silently without a live comm (a notebook whose
+saved widget state is reopened without its kernel), a kernel can die before
+replying, and a busy kernel (Run All, a long-running cell) answers late. So a
+view still waiting after 15 s dispatches one `xy:wasm_ticks_error` with code
+`XYG_WASM_ARTIFACT_PENDING` and `diagnostics.recoverable: true`, then re-asks
+through its own model with backoff (15 s doubling to 120 s) until the entry
+settles; a later reply still attaches ticks and the tick state becomes
+`rust-wasm`. Hosts should treat that code as a transient wait, not a terminal
+failure. Destroying the view clears its timer and drops its waiter. A reply
+naming no digest (the kernel has no matching artifact) settles the entry as
+failed: waiting views report `XYG_WASM_UNAVAILABLE` and stop, and later mounts
+may ask again.
 `widget(wasm_ticks=...)` still selects the hosted module Worker and never
 requests the inline artifact.
 
