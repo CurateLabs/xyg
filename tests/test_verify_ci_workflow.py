@@ -5406,6 +5406,16 @@ def test_ceiling_preflight_arm_sets_match_producers(
             "    if: inputs.allow_paid_runner && (inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main')",
             "    if: always()",
         ),
+        pytest.param(
+            "        default: false",
+            "        default: true",
+            id="paid-compute-default-off",
+        ),
+        pytest.param(
+            "inputs.allow_paid_runner && ",
+            "",
+            id="paid-compute-requires-opt-in",
+        ),
         ("    runs-on: blacksmith-12vcpu-macos-15", "    runs-on: macos-15"),
         ("    timeout-minutes: 720", "    timeout-minutes: 1440"),
         ("    steps:\n", "    continue-on-error: true\n    steps:\n"),

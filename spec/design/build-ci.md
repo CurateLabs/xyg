@@ -1,4 +1,4 @@
-# Native build tools and Blacksmith CI
+# Native build tools and GitHub CI
 
 Cargo (`Cargo.toml` / `Cargo.lock`) owns the Rust build. Python tests use
 pytest in the uv environment; Node bindings use npm and the same release
