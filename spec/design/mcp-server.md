@@ -239,10 +239,10 @@ for the same `chartId` is ignored; a new one replaces the chart.
   `openWorldHint: false`; the chunk tool is read-only. Saved files go to
   `<output-dir>/charts/`. When the server creates that folder it writes a
   `.xyg-mcp-charts` marker; whenever the marker is present the server sets the
-  folder to mode `0o700` on each save (`mkdir` modes are masked by the umask).
+  folder to mode `0o700` on each save without following a symlink (`mkdir` modes are masked by the umask).
   A newly created output folder is requested with mode `0o700`, but an
   existing `--output-dir` keeps its permissions, so a custom `--output-dir`
-  should itself be private. They are named
+  should itself be private. Saved files are named
   `xyg-<stem>-<kinds>-<id8>.html` with an ASCII-only stem (about 3.4 MB or more
   each). After each save the server deletes the oldest regular files of exactly
   that name pattern beyond `--keep-html`, and only inside a `charts/` folder

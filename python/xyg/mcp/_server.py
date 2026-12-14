@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 import re
 import stat
 import string
@@ -62,6 +63,20 @@ _INSTRUCTIONS = (
 )
 
 Kind = Literal["scatter", "line", "area", "bar", "histogram", "density"]
+
+
+def _chmod_private_dir(path: Path) -> None:
+    """Set ``path`` to 0o700 without following a symlink swapped in after the check."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    directory = getattr(os, "O_DIRECTORY", 0)
+    if not (nofollow and directory and hasattr(os, "fchmod")):
+        path.chmod(0o700)
+        return
+    fd = os.open(path, os.O_RDONLY | directory | nofollow)
+    try:
+        os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
 
 
 @dataclass(frozen=True)
@@ -201,7 +216,7 @@ class ChartService:
             # mkdir's mode is masked by the umask, and an older folder may predate
             # this policy: keep the folder the server manages private.
             try:
-                charts.chmod(0o700)
+                _chmod_private_dir(charts)
             except OSError:
                 log.warning("could not make %s private", charts)
         return charts, owned
