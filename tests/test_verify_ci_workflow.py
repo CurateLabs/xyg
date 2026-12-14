@@ -1777,14 +1777,14 @@ def test_ci_workflow_rejects_missing_cross_library_job_timeout(tmp_path: Path) -
             "  benchmark_vs:\n"
             "    name: Cross-library benchmark (${{ matrix.name }})\n"
             "    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'\n"
-            "    runs-on: blacksmith-4vcpu-ubuntu-2404\n"
+            "    runs-on: groundbox-4vcpu-ubuntu-2404\n"
             "    # The slowest group (native-and-webgl) takes about 5 minutes when installs are\n"
             "    # healthy; leave room for install retries and a slow runner, not a hang.\n"
             "    timeout-minutes: 25\n",
             "  benchmark_vs:\n"
             "    name: Cross-library benchmark (${{ matrix.name }})\n"
             "    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'\n"
-            "    runs-on: blacksmith-4vcpu-ubuntu-2404\n",
+            "    runs-on: groundbox-4vcpu-ubuntu-2404\n",
             1,
         ),
         encoding="utf-8",
@@ -2183,7 +2183,7 @@ def test_codspeed_workflow_requires_dedicated_hosted_runner(tmp_path: Path) -> N
     path.write_text(
         workflow.replace(
             "    runs-on: codspeed-macro\n",
-            "    runs-on: blacksmith-4vcpu-ubuntu-2404\n",
+            "    runs-on: groundbox-4vcpu-ubuntu-2404\n",
         ),
         encoding="utf-8",
     )
@@ -2496,7 +2496,7 @@ def test_ci_workflow_rejects_duplicate_wasm_foundation_job(tmp_path: Path) -> No
         workflow.replace(
             "  wasm_foundation:\n",
             '  "wasm_foundation":\n'
-            "    runs-on: blacksmith-4vcpu-ubuntu-2404\n"
+            "    runs-on: groundbox-4vcpu-ubuntu-2404\n"
             "    steps: []\n\n"
             "  wasm_foundation:\n",
             1,
@@ -2509,20 +2509,20 @@ def test_ci_workflow_rejects_duplicate_wasm_foundation_job(tmp_path: Path) -> No
     assert any("exactly one unambiguous 'wasm_foundation' job" in error for error in errors)
 
 
-def test_workflow_policy_accepts_blacksmith_and_matrix_runners(tmp_path: Path) -> None:
+def test_workflow_policy_accepts_groundbox_and_matrix_runners(tmp_path: Path) -> None:
     workflows = tmp_path / "workflows"
     workflows.mkdir()
     (workflows / "good.yml").write_text(
         "jobs:\n"
         "  browser:\n"
-        "    runs-on: blacksmith-4vcpu-ubuntu-2404\n"
+        "    runs-on: groundbox-4vcpu-ubuntu-2404\n"
         "    steps:\n"
         "      - run: npx playwright install chromium\n"
         "  wheels:\n"
         "    strategy:\n"
         "      matrix:\n"
         "        os:\n"
-        "          - blacksmith-4vcpu-ubuntu-2404\n"
+        "          - groundbox-4vcpu-ubuntu-2404\n"
         "    runs-on: ${{ matrix.os }}\n",
         encoding="utf-8",
     )
@@ -2540,7 +2540,7 @@ def test_workflow_policy_rejects_quoted_matrix_alias_and_continued_with_deps(
         "  wheels:\n"
         "    strategy:\n"
         "      matrix:\n"
-        '        os: ["blacksmith-4vcpu-ubuntu-2404", "ubuntu-latest"]\n'
+        '        os: ["groundbox-4vcpu-ubuntu-2404", "ubuntu-latest"]\n'
         "    runs-on: ${{ matrix.os }}\n"
         "    steps:\n"
         "      - run: |\n"
@@ -2563,7 +2563,7 @@ def test_workflow_policy_rejects_arbitrary_matrix_runner(tmp_path: Path) -> None
         "  wheels:\n"
         "    strategy:\n"
         "      matrix:\n"
-        '        os: ["blacksmith-4vcpu-ubuntu-2404", "arbitrary-runner"]\n'
+        '        os: ["groundbox-4vcpu-ubuntu-2404", "arbitrary-runner"]\n'
         "    runs-on: ${{ matrix.os }}\n",
         encoding="utf-8",
     )
@@ -2583,7 +2583,7 @@ def test_workflow_policy_rejects_unapproved_blacksmith_label(tmp_path: Path) -> 
 
     errors = verify_ci_workflow.validate_workflow_hosting_policy(workflows)
 
-    assert any("approved Blacksmith runner" in error for error in errors)
+    assert any("approved Groundbox runner" in error for error in errors)
 
 
 def test_workflow_policy_allows_only_oidc_npm_publish_on_github_host(tmp_path: Path) -> None:
@@ -2615,7 +2615,7 @@ def test_workflow_policy_allows_only_oidc_npm_publish_on_github_host(tmp_path: P
         encoding="utf-8",
     )
     errors = verify_ci_workflow.validate_workflow_hosting_policy(workflows)
-    assert any("approved Blacksmith runner" in error for error in errors)
+    assert any("approved Groundbox runner" in error for error in errors)
 
     (workflows / "publish.yaml").write_text(
         "jobs:\n"
@@ -2627,7 +2627,7 @@ def test_workflow_policy_allows_only_oidc_npm_publish_on_github_host(tmp_path: P
         encoding="utf-8",
     )
     errors = verify_ci_workflow.validate_workflow_hosting_policy(workflows)
-    assert any("approved Blacksmith runner" in error for error in errors)
+    assert any("approved Groundbox runner" in error for error in errors)
 
     invalid_fields = [
         "    # environment: npm\n    permissions:\n      id-token: write\n",
@@ -2641,7 +2641,7 @@ def test_workflow_policy_allows_only_oidc_npm_publish_on_github_host(tmp_path: P
             encoding="utf-8",
         )
         errors = verify_ci_workflow.validate_workflow_hosting_policy(workflows)
-        assert any("approved Blacksmith runner" in error for error in errors), fields
+        assert any("approved Groundbox runner" in error for error in errors), fields
 
 
 def test_workflow_policy_allows_codspeed_host_only_in_codspeed_workflow(
@@ -2754,7 +2754,7 @@ def test_workflow_policy_rejects_quoted_dynamic_axis_with_include_decoy(
         "      matrix:\n"
         '        "os": ${{ fromJSON(vars.RUNNERS) }}\n'
         "        include:\n"
-        "          - os: blacksmith-4vcpu-ubuntu-2404\n"
+        "          - os: groundbox-4vcpu-ubuntu-2404\n"
         "    steps: []\n",
         encoding="utf-8",
     )
@@ -2769,9 +2769,9 @@ def test_workflow_policy_rejects_explicit_and_tagged_job_keys(tmp_path: Path) ->
     workflows.mkdir()
     cases = [
         "jobs:\n  ? evil\n  :\n    runs-on: arbitrary-third-party-runner\n    steps: []\n"
-        "  good:\n    runs-on: blacksmith-4vcpu-ubuntu-2404\n    steps: []\n",
+        "  good:\n    runs-on: groundbox-4vcpu-ubuntu-2404\n    steps: []\n",
         "jobs:\n  !!str evil:\n    runs-on: arbitrary-third-party-runner\n    steps: []\n"
-        "  good:\n    runs-on: blacksmith-4vcpu-ubuntu-2404\n    steps: []\n",
+        "  good:\n    runs-on: groundbox-4vcpu-ubuntu-2404\n    steps: []\n",
     ]
     for index, content in enumerate(cases):
         path = workflows / f"unsafe-{index}.yml"
@@ -2790,7 +2790,7 @@ def test_workflow_policy_rejects_flow_include_runner_override(tmp_path: Path) ->
         "    runs-on: ${{ matrix.os }}\n"
         "    strategy:\n"
         "      matrix:\n"
-        "        os: [blacksmith-4vcpu-ubuntu-2404]\n"
+        "        os: [groundbox-4vcpu-ubuntu-2404]\n"
         "        include: [{ os: arbitrary-third-party-runner }]\n"
         "    steps: []\n",
         encoding="utf-8",
@@ -2825,9 +2825,8 @@ def test_workflow_policy_preserves_hash_in_quoted_matrix_runner(tmp_path: Path) 
     workflows = tmp_path / "workflows"
     workflows.mkdir()
     cases = [
-        '        os:\n          - "blacksmith-4vcpu-ubuntu-2404#arbitrary-third-party-runner"\n',
-        "        include:\n"
-        '          - "os": "blacksmith-4vcpu-ubuntu-2404#arbitrary-third-party-runner"\n',
+        '        os:\n          - "groundbox-4vcpu-ubuntu-2404#arbitrary-third-party-runner"\n',
+        '        include:\n          - "os": "groundbox-4vcpu-ubuntu-2404#arbitrary-third-party-runner"\n',
     ]
     for index, matrix in enumerate(cases):
         path = workflows / f"quoted-hash-{index}.yml"
@@ -2856,7 +2855,7 @@ def test_workflow_policy_rejects_multiline_matrix_runner_scalar(tmp_path: Path) 
         "    strategy:\n"
         "      matrix:\n"
         "        os:\n"
-        "          - blacksmith-4vcpu-ubuntu-2404\n"
+        "          - groundbox-4vcpu-ubuntu-2404\n"
         "            arbitrary-third-party-runner\n"
         "    steps: []\n",
         encoding="utf-8",
@@ -2877,7 +2876,7 @@ def test_workflow_policy_rejects_quoted_flow_include_runner(tmp_path: Path) -> N
         "    strategy:\n"
         "      matrix:\n"
         "        include:\n"
-        '          - { os: "blacksmith-4vcpu-ubuntu-2404}arbitrary-third-party-runner" }\n'
+        '          - { os: "groundbox-4vcpu-ubuntu-2404}arbitrary-third-party-runner" }\n'
         "    steps: []\n",
         encoding="utf-8",
     )
@@ -2896,7 +2895,7 @@ def test_workflow_policy_rejects_inline_matrix_axis(tmp_path: Path) -> None:
         "    runs-on: ${{ matrix.os }}\n"
         "    strategy:\n"
         "      matrix:\n"
-        '        os: ["blacksmith-4vcpu-ubuntu-2404,blacksmith-4vcpu-ubuntu-2404"]\n'
+        '        os: ["groundbox-4vcpu-ubuntu-2404,groundbox-4vcpu-ubuntu-2404"]\n'
         "    steps: []\n",
         encoding="utf-8",
     )
@@ -2910,8 +2909,8 @@ def test_workflow_policy_rejects_nested_quoted_runner_scalars(tmp_path: Path) ->
     workflows = tmp_path / "workflows"
     workflows.mkdir()
     cases = [
-        "        os:\n          - '\"blacksmith-4vcpu-ubuntu-2404\"'\n",
-        "        include:\n          - os: '\"blacksmith-4vcpu-ubuntu-2404\"'\n",
+        "        os:\n          - '\"groundbox-4vcpu-ubuntu-2404\"'\n",
+        "        include:\n          - os: '\"groundbox-4vcpu-ubuntu-2404\"'\n",
     ]
     for index, matrix in enumerate(cases):
         path = workflows / f"nested-quote-{index}.yml"
@@ -2944,7 +2943,7 @@ def test_workflow_policy_rejects_dynamic_matrix_with_unrelated_os_decoy(
         "    runs-on: ${{ matrix.os }}\n"
         "    steps:\n"
         "      - run: true\n"
-        "        env: { os: blacksmith-4vcpu-ubuntu-2404 }\n",
+        "        env: { os: groundbox-4vcpu-ubuntu-2404 }\n",
         encoding="utf-8",
     )
 
@@ -2965,7 +2964,7 @@ def test_workflow_policy_rejects_dynamic_axis_even_with_approved_include(
         "      matrix:\n"
         "        os: ${{ fromJSON(vars.RUNNERS) }}\n"
         "        include:\n"
-        "          - os: blacksmith-4vcpu-ubuntu-2404\n"
+        "          - os: groundbox-4vcpu-ubuntu-2404\n"
         "            feature: x\n"
         "    runs-on: ${{ matrix.os }}\n",
         encoding="utf-8",
@@ -3568,8 +3567,8 @@ def test_release_workflow_rejects_nonblocking_pyodide_probe(tmp_path: Path) -> N
     path = tmp_path / "publish.yaml"
     path.write_text(
         workflow.replace(
-            "    runs-on: blacksmith-4vcpu-ubuntu-2404\n",
-            "    runs-on: blacksmith-4vcpu-ubuntu-2404\n    continue-on-error: true\n",
+            "    runs-on: groundbox-4vcpu-ubuntu-2404\n",
+            "    runs-on: groundbox-4vcpu-ubuntu-2404\n    continue-on-error: true\n",
             1,
         ),
         encoding="utf-8",
@@ -3989,7 +3988,7 @@ def test_release_inventory_matches_the_workflow_contract_constants() -> None:
 
 def test_ci_workflow_requires_every_job_to_be_classified(tmp_path: Path) -> None:
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-    extra = "  unclassified_extra:\n    runs-on: blacksmith-4vcpu-ubuntu-2404\n    steps:\n      - run: true\n\n"
+    extra = "  unclassified_extra:\n    runs-on: groundbox-4vcpu-ubuntu-2404\n    steps:\n      - run: true\n\n"
     path = tmp_path / "ci.yml"
     path.write_text(
         workflow.replace("  release_surfaces:\n", extra + "  release_surfaces:\n", 1),
@@ -4713,7 +4712,7 @@ def _pipefail_errors(tmp_path: Path, step_yaml: str, *, header: str = "") -> lis
     text = (
         "name: T\non: push\n"
         + header
-        + "jobs:\n  j:\n    runs-on: blacksmith-4vcpu-ubuntu-2404\n    steps:\n"
+        + "jobs:\n  j:\n    runs-on: groundbox-4vcpu-ubuntu-2404\n    steps:\n"
         + step_yaml
     )
     errors: list[str] = []
@@ -5401,14 +5400,24 @@ def test_ceiling_preflight_arm_sets_match_producers(
         ),
         (
             "  ceiling:\n",
-            "  extra:\n    runs-on: blacksmith-12vcpu-macos-15\n    steps: []\n  ceiling:\n",
+            "  extra:\n    runs-on: groundbox-16vcpu-ubuntu-2404\n    steps: []\n  ceiling:\n",
         ),
         (
-            "    if: inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main'",
+            "    if: inputs.allow_paid_runner && (inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main')",
             "    if: always()",
         ),
-        ("    runs-on: blacksmith-12vcpu-macos-15", "    runs-on: blacksmith-6vcpu-macos-15"),
-        ("    timeout-minutes: 720", "    timeout-minutes: 1440"),
+        pytest.param(
+            "        default: false",
+            "        default: true",
+            id="paid-compute-default-off",
+        ),
+        pytest.param(
+            "inputs.allow_paid_runner && ",
+            "",
+            id="paid-compute-requires-opt-in",
+        ),
+        ("    runs-on: groundbox-16vcpu-ubuntu-2404", "    runs-on: groundbox-macos-6vcpu"),
+        ("    timeout-minutes: 360", "    timeout-minutes: 720"),
         ("    steps:\n", "    continue-on-error: true\n    steps:\n"),
         ("    steps:\n", "    strategy:\n      matrix:\n        repeat: [1, 2]\n    steps:\n"),
         ("    steps:\n", "    env:\n      BASH_ENV: /tmp/override\n    steps:\n"),

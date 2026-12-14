@@ -179,41 +179,37 @@ CurateLabs/xyg is a permanently divergent product repository, not a deployment
 branch of `reflex-dev/xy`. CI therefore retains only workflows whose external
 integrations are owned or explicitly controlled by CurateLabs:
 
-- Every Actions job except the CodSpeed performance job runs on a pinned
-  Blacksmith Linux, ARM, Windows, or macOS runner; the canonical Linux CI image is
-  `blacksmith-4vcpu-ubuntu-2404`, and no workflow may use a GitHub-hosted
-  runner alias. `ci.yml`,
-  `docs.yml`, and `binder.yml` are hard verification paths.
-  Binder builds locally with repo2docker. The main CI test job runs the graph,
-  complete Node host, and chart-scale/pyramid checks directly with Cargo,
-  pytest, and npm; see [build-ci.md](../design/build-ci.md).
-- The sole runner-policy exception is `codspeed.yml`: it is the repository's
-  native performance trend path and uses
-  the dedicated `codspeed-macro` bare-metal runner plus GitHub OIDC to the
-  CurateLabs CodSpeed project. This prevents base/head comparisons from
-  crossing Blacksmith Intel and AMD generations; CodSpeed remains the hosted
-  performance authority.
-- `benchmark-refresh.yml` and `ceiling-benchmark.yml` are manual evidence
-  workflows. The ceiling sweep uses the billed
-  `blacksmith-12vcpu-macos-15` Apple Silicon M4 runner (48 GB RAM).
-- `publish.yaml` is the guarded `xyg` release workflow described below.
+- Routine Actions jobs use fixed-size Groundbox runners. Linux uses
+  `groundbox-4vcpu-ubuntu-2404`, with `groundbox-4vcpu-ubuntu-2404-arm`,
+  `groundbox-windows-4vcpu` and `groundbox-macos-6vcpu` for native platform
+  checks and release builds. Keep the Groundbox GitHub App installed for the
+  repository and allow public repositories in its runner group. Preserve every
+  product-test command, `merge_group`, and the required `Release surfaces` gate.
+- `codspeed.yml` retains the dedicated `codspeed-macro` bare-metal measurement
+  job. Changing that host would invalidate the hardware-specific trend; it is
+  a separate CodSpeed service and never used Blacksmith.
+- `benchmark-refresh.yml` and `ceiling-benchmark.yml` stay manual. The full
+  ceiling sweep requires at least 48 GB, so it uses Groundbox Linux x64
+  `groundbox-16vcpu-ubuntu-2404` with 64 GB. Groundbox's 12 GB Mac cannot hold
+  that workload. `allow_paid_runner` defaults to false. The 360-minute cap
+  matches Groundbox's six-hour job limit and costs at most $8.82 at $0.0245/min;
+  narrow a sweep that outgrows it. Retain all per-process memory and data-size
+  guards. This host change starts a new measurement environment: preserve old
+  Mac receipts as history and do not splice their times into the Linux series.
+  The `colored-browser-hardware` experiment cannot qualify on this runner:
+  its unchanged guards require Darwin arm64 and Apple M4 Metal, so Linux
+  always refuses. Retain those guards and use the recorded reference
+  environment for hardware qualification.
+- `publish.yaml` retains its native platform builds and clean-install tests.
+  Its npm OIDC publisher stays on GitHub's hosted runner: npm does not accept
+  trusted publishing/provenance from self-hosted Groundbox jobs. This job was
+  already outside Blacksmith. No new long-lived npm credential is introduced.
 
-Playwright browser artifacts are cached on Blacksmith. Chromium-only install
-steps have a ten-minute bound and the three-engine install has a fifteen-minute
-bound; none invokes Playwright's coupled `--with-deps` path. Blacksmith images
-carry the Chromium and Firefox runner libraries. The three-engine job installs
-only WebKit's additional runtime libraries in a separate twenty-minute-bounded
-step. Two runner behaviors are handled there:
-
-- apt's needrestart hook would restart runner services after the install and
-  never return, so it is set to list-only in its configuration (install-deps
-  runs apt through sudo, which drops the environment);
-- the runner's apt mirror is slow and erratic (1 to 20+ minutes for the same
-  ~250 packages), so the downloaded `.deb` files are cached. apt keeps them,
-  a newest-by-prefix cache restore seeds `/var/cache/apt/archives` before
-  install-deps, `apt-get autoclean` drops versions the mirror no longer
-  serves, and a per-run save runs only when the package set changed, so
-  updated Ubuntu packages are retained without an entry per run.
+Playwright browsers use Actions dependency caches on Groundbox. Chromium-only install
+steps have a ten-minute bound and the three-engine install a fifteen-minute
+bound. Keep browser downloads separate from bounded browser-specific system
+library installation. The existing apt archive cache and needrestart controls
+remain in the three-engine job. Real browser launches prove image compatibility.
 
 `scripts/verify_ci_workflow.py` requires each of these settings. Real browser
 launches remain the dependency proof.
