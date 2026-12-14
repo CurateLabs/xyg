@@ -34,11 +34,13 @@ its acceptance remains gated by #108.
   traces now also start inline density refinement, as single-chart exports do.
 - The default comm-backed notebook widget paints Rust/WASM axis ticks that
   follow pan and zoom without `widget(wasm_ticks=...)` or any served asset
-  (#1123), verified in JupyterLab 4.5 and Notebook 7.5. The kernel sends the checked
+  (#1123), verified with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8 (VS Code
+  is unverified). The kernel sends the checked
   WebAssembly module (about 1.9 MB) once per page over the widget comm as one
   binary buffer, shared by every widget on that page; it is not stored in
   widget state or saved notebooks. A notebook reopened without its kernel
-  shows no ticks until the cell is re-run.
+  shows no ticks and reports `xy:wasm_ticks_error` after 15 s, until the cell
+  is re-run.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

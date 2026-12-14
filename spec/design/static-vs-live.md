@@ -39,7 +39,7 @@ or skipped.
 | --- | --- | --- | --- |
 | Pan/zoom/reset, view history, `applyState` | full | + `on_view_change`, `set_view` | `57_viewstate.ts`; view-state.md §5 |
 | Decimated line zoom detail | shipped rows only | `view` re-decimates the window | `54_kernel.ts`; `channel.py` `view` |
-| Axis ticks/labels | full: Rust/WASM ticks through the embedded inline worker, following pan/zoom (#1123); fail closed (`data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`) only when the artifact is missing or the host CSP lacks `wasm-unsafe-eval` | full: the comm-backed widget receives the same checked module from its kernel once per page and runs the same inline worker (#1123); fails closed until the reply, and with no live kernel. Served `widget(wasm_ticks=...)` keeps the module Worker route (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`, `widgetInlineSource`; `wasm_inline_worker.ts` tick lane; api/browser-wasm.md "Dynamic viewport ticks"; `tests/test_offline_ticks.py`; `tests/test_widget_ticks.py`; `scripts/widget_ticks_notebook_smoke.mjs` |
+| Axis ticks/labels | full: Rust/WASM ticks through the embedded inline worker, following pan/zoom (#1123); fail closed (`data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`) only when the artifact is missing or the host CSP lacks `wasm-unsafe-eval` | full: the comm-backed widget receives the same checked module from its kernel once per page and runs the same inline worker (#1123); fails closed until the reply; with no live kernel it reports `xy:wasm_ticks_error` after 15 s. Served `widget(wasm_ticks=...)` keeps the module Worker route (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`, `widgetInlineSource`; `wasm_inline_worker.ts` tick lane; api/browser-wasm.md "Dynamic viewport ticks"; `tests/test_offline_ticks.py`; `tests/test_widget_ticks.py`; `scripts/widget_ticks_notebook_smoke.mjs` |
 | Hover readout | f32-decoded embedded values; no density hover | `pick` gives exact f64 (`exact: true`), `on_hover` | `52_tooltip.ts`; api/interaction.md §7 |
 | Click | DOM `xy:click` | `on_click` with exact row | `53_interaction.ts`; `channel.py` `click` |
 | Legend toggle | trace + category rows; density category hides sample overlay only | masked density re-bin | api/interaction.md legend section |
@@ -67,20 +67,23 @@ the 500-point line's `srcdoc` iframe is 3,449,777 B, against 911,411 B with
 hosted `wasm_ticks`, and a saved `.ipynb` carries that per chart output. Shrinking the module, or a tick-only module, is the
 follow-up that recovers this cost.
 
+Reproduce with `uv run python` on the script in §6. `EMBED_WARN_BYTES` (64 MiB) triggers a `RuntimeWarning`; the dossier
+§29 aggregate-only embed is not built.
+
 The comm-backed widget does not embed the artifact. Its synced state gains one
 64-character digest (`_inline_wasm`); the first widget to mount on a page
 requests the module, and the kernel replies with the classic worker source
 (about 24 KB, a JSON string) plus the optimized module as one raw binary
 frame (1,885,379 B on 2026-12-14, against 2.5 MB as base64). Every later widget
 of the same XYG build on that page reuses the cached reply, so the cost is
-about 2 MB per page (per JupyterLab or VS Code window, or per browser tab of
-Notebook 7), not per widget, and nothing is added to saved notebooks. Each
+about 2 MB per page (per JupyterLab window or Notebook 7 browser tab, verified
+with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8; VS Code notebooks use the
+same anywidget path but are unverified), not per widget, and nothing is added
+to saved notebooks. A widget re-serves the module at most once per 10 s. Each
 widget model then compiles the module in its own Worker (anywidget imports the
 client once per model), which costs compile time and Worker memory per widget
 rather than transfer. Delivery through a shared widget model trait was
 rejected: it would store the module in saved widget state.
-Reproduce with `uv run python` on the script in §6. `EMBED_WARN_BYTES` (64 MiB) triggers a `RuntimeWarning`; the dossier
-§29 aggregate-only embed is not built.
 
 ## 4. Sandboxed viewers
 

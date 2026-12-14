@@ -226,21 +226,30 @@ The comm-backed notebook widget (`FigureWidget`, including the graph widget)
 uses the same artifact without embedding it in widget state (#1123). When
 hosted `wasm_ticks` are not given and the kernel's install carries
 `xyg-wasm-inline.js` whose decoded bytes match its SHA-256, the widget syncs
-only that digest in the private `_inline_wasm` trait (kept off `spec` so
-appends and chunked frames cannot drop it). `render` then asks for the
-artifact with one `xyg_inline_wasm_request` custom message naming the digest;
-the kernel replies `xyg_inline_wasm` with the digest and classic Worker source
-as JSON strings and the optimized module as one raw binary comm buffer (no
-base64, no JSON numbers). The browser caches the reply on the page global,
-keyed by digest, so every widget model of that XYG build on the page shares
-one transfer; concurrent mounts share the in-flight request, and a request
-unanswered after 15 s (its model closed, or the kernel went away) may be
-re-sent by the next mount. Each widget model starts one inline tick Worker,
-shared by that model's views, because anywidget imports the client ESM once
-per model and Worker instances cannot cross module instances. A reply whose
-digest differs, an install with no artifact, or no live comm (a notebook
-reopened without its kernel) leaves the axes failed-closed with
-`xy:wasm_ticks_error`; until the reply arrives the axes paint no ticks.
+only an artifact digest in the private `_inline_wasm` trait (kept off `spec`
+so appends and chunked frames cannot drop it). The artifact digest is the
+SHA-256 of `"xyg-inline-wasm\0" + module digest + "\0" + classic Worker
+source`, so two XYG builds on one page that share a module but not a Worker
+never share a cache entry. A malformed or mismatched artifact yields no digest
+and the widget fails closed. `render` asks for the artifact with one
+`xyg_inline_wasm_request` custom message naming the digest; the kernel replies
+`xyg_inline_wasm` with the digest and classic Worker source as JSON strings and
+the optimized module as one raw binary comm buffer (no base64, no JSON
+numbers). The browser caches the reply on the page global, keyed by artifact
+digest, so every widget model of that XYG build on the page shares one
+transfer; concurrent mounts share the in-flight request, and any model's reply
+settles it and removes every waiting reply listener. A widget re-serves the
+module at most once per 10 s; repeat requests inside that window are dropped.
+Each widget model starts one inline tick Worker, shared by that model's views,
+because anywidget imports the client ESM once per model and Worker instances
+cannot cross module instances. Until the reply arrives the axes paint no
+ticks. anywidget drops sends silently without a live comm (a notebook reopened
+without its kernel), and a kernel can die before replying, so a view still
+waiting after 15 s dispatches `xy:wasm_ticks_error` (`XYG_WASM_UNAVAILABLE`)
+and re-sends the request through its own model when the shared request is at
+least 15 s old; a later reply still attaches ticks. A reply naming no digest
+(the kernel has no matching artifact) rejects the entry, fails the waiting
+views closed, and leaves later mounts free to ask again.
 `widget(wasm_ticks=...)` still selects the hosted module Worker and never
 requests the inline artifact.
 
