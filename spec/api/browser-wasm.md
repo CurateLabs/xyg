@@ -194,13 +194,38 @@ wasm_ticks=True)` writes those sidecars next to the document and sets
 supplies already-served URLs for notebooks, application hosts, or an in-memory
 document. `render` / `renderStandalone` then call `attachWasmTicks` with
 those exact URLs. Missing or blob/data/CDN values fail closed
-(`xy:wasm_ticks_error`) and do not guess a path. The srcdoc notebook iframe
-and default offline `to_html()` string fail closed for dynamic ticks because
-they cannot load sibling module Workers. Application hosts must serve explicit
+(`xy:wasm_ticks_error`) and do not guess a path. Application hosts must serve explicit
 same-origin URLs for attach; see [application-consumers.md](../design/application-consumers.md).
-Reflex auto-attach support is removed. The shared client never uses eval, Blob/data Workers,
-guessed paths, a CDN, implicit asset lookup, synchronous main-thread WASM,
-or JavaScript tick generation for any axis.
+Reflex auto-attach support is removed.
+
+Self-contained documents resolve ticks through their embedded artifact
+instead (#1123). When `spec.wasm_ticks` is absent, a kernel-less
+`renderStandalone` mount whose document carries the generated
+`xyg-wasm-inline.js` (`globalThis.__xygInlineWasm`) attaches `attachWasmTicks`
+to a Worker started from the same checked classic-Worker artifact used for
+inline density (a separate instance from the density Workers). That artifact
+gains the `ticks.resolve`/`ticks.cancel` lane with the module worker's
+`XYTK`/`XYTO` validation and sequencing; its queue bound is sized for one
+in-flight request per chart rather than 8 per Worker. One inline tick Worker is
+shared by every chart in the document, so a facet grid compiles the module
+once: each attachment borrows a counted share, the last release disposes it,
+and a Worker that fails initialization, or reports `XYG_WASM_TRAP`,
+`XYG_WASM_NOT_READY`, or `XYG_WASM_DISPOSED` afterwards, is disposed and not
+lent again. Charts already attached to a retired Worker keep their last
+admitted ticks and report `xy:wasm_ticks_error` on later viewports; only charts
+mounted afterwards start a fresh Worker. The share is managed in the
+standalone entry point; the public `attachWasmTicks` options are unchanged.
+Inline tick requests wait while a density aggregate on the same Worker holds
+the staging arena between checkpoints; density currently runs on its own
+Workers, so this does not occur. `to_html()` embeds the artifact whenever `wasm_ticks` is not hosted, and
+`FacetGrid.to_html()` always embeds it; the notebook `display="html"` srcdoc
+iframe inherits this. A document without the artifact (a source checkout with
+no wasm32 build) or a host CSP without `wasm-unsafe-eval` keeps failing closed.
+The comm-backed notebook widget still needs `widget(wasm_ticks=...)`.
+
+Outside that embedded, checked Blob Worker, the shared client never uses eval,
+Blob/data Workers, guessed paths, a CDN, implicit asset lookup, synchronous
+main-thread WASM, or JavaScript tick generation for any axis.
 
 Each viewport/resize snapshot gets a monotonic axis revision and Worker tick
 sequence. New work cancels the old task; only the current sequence, revision,
@@ -361,7 +386,8 @@ badged sample grid. Destroying the ChartView disposes the owned handle and
 Worker, while stale and failed results cannot paint.
 
 `to_html()` supplies the same contract automatically when a density document
-contains retained sources: it embeds a checked base64 artifact and a generated
+contains retained sources: it embeds (as it now does for ticks in every
+non-hosted document) a checked base64 artifact and a generated
 classic-IIFE Worker under its `worker-src blob:`/`file:` CSP. The classic worker
 accepts no module URL or fetch path, runs the same bounded aggregate
 checkpoints, and returns transferred `XYAO` buffers. Missing/empty sources or

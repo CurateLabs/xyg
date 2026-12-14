@@ -138,6 +138,99 @@ function aggregate(message: any) {
     finish(message, status);
   } catch (cause) { lifecycle = "failed"; disposeRust(); fail(message.requestId, "XYG_WASM_TRAP", cause instanceof Error ? cause.message : "WASM aggregate trapped"); }
 }
+// Tick-only lane (#1123): the same atomic XYTK -> XYTO resolver as the hosted
+// module worker, so a self-contained document paints Rust-owned ticks without
+// a sibling asset. The page lends one tick worker to every chart (a facet grid
+// mounts each panel's first request in one burst), and each attachment keeps at
+// most one request in flight, so admission is bounded per chart rather than by
+// the module worker's per-chart count of 8. A tick would wait if an aggregate
+// held the staging arena between checkpoints; density uses its own workers.
+const MAX_RETAINED_TICK_REQUESTS = 1024;
+const tickQueue: any[] = [];
+let activeTick: { requestId: number; sequence: number; timer: number } | null = null;
+let tickSequenceWatermark = 0;
+let retainedTickBytes = 0;
+function startNextTick() {
+  if (activeTick) return;
+  if (lifecycle === "failed" || lifecycle === "disposed") return rejectTicks("XYG_WASM_NOT_READY", "worker is not initialized");
+  if (lifecycle !== "initialized") return;
+  const message = tickQueue.shift();
+  if (!message) return;
+  activeTick = { requestId: message.requestId, sequence: Number(message.sequence), timer: setTimeout(() => runTicks(message), 0) as unknown as number };
+}
+function finishTick(message: any) {
+  retainedTickBytes = Math.max(0, retainedTickBytes - message.request.byteLength);
+  activeTick = null;
+  startNextTick();
+}
+function rejectTicks(errorCode: string, detail: string) {
+  const rejected = activeTick ? [activeTick.requestId] : [];
+  if (activeTick) clearTimeout(activeTick.timer);
+  for (const pending of tickQueue) rejected.push(pending.requestId);
+  activeTick = null; tickQueue.length = 0; retainedTickBytes = 0;
+  for (const requestId of rejected) fail(requestId, errorCode, detail);
+}
+function runTicks(message: any) {
+  if (!activeTick || activeTick.requestId !== message.requestId) return;
+  if (!exports || !handle || lifecycle !== "initialized") {
+    finishTick(message);
+    return fail(message.requestId, "XYG_WASM_NOT_READY", "worker is not initialized");
+  }
+  if (active) { activeTick.timer = setTimeout(() => runTicks(message), 0) as unknown as number; return; }
+  try {
+    let status = exports.xyg_wasm_arena_resize(handle, message.request.byteLength);
+    if (status !== XYG_WASM_STATUS.OK) { fail(message.requestId, code(status), readXygWasmError(exports, handle), status); return finishTick(message); }
+    const pointer = exports.xyg_wasm_arena_ptr(handle) >>> 0;
+    if (!pointer || pointer + message.request.byteLength > exports.memory.buffer.byteLength) throw new Error("Rust tick staging range is invalid");
+    new Uint8Array(exports.memory.buffer, pointer, message.request.byteLength).set(new Uint8Array(message.request));
+    status = exports.xyg_wasm_ticks_resolve(handle, 0, message.request.byteLength);
+    if (status !== XYG_WASM_STATUS.OK) {
+      const detail = readXygWasmError(exports, handle);
+      exports.xyg_wasm_arena_resize(handle, 0);
+      fail(message.requestId, code(status), detail, status);
+      return finishTick(message);
+    }
+    const outputPointer = exports.xyg_wasm_output_ptr(handle) >>> 0;
+    const outputLength = exports.xyg_wasm_output_len(handle) >>> 0;
+    if (!outputPointer || !outputLength || outputPointer + outputLength > exports.memory.buffer.byteLength) throw new Error("Rust tick output range is invalid");
+    const output = new Uint8Array(exports.memory.buffer, outputPointer, outputLength).slice().buffer;
+    exports.xyg_wasm_arena_resize(handle, 0);
+    reply(message.requestId, output, [output]);
+    finishTick(message);
+  } catch (cause) {
+    lifecycle = "failed";
+    rejectTicks("XYG_WASM_TRAP", cause instanceof Error ? cause.message : "WASM tick operation trapped");
+    disposeRust();
+  }
+}
+function queueTicks(message: any) {
+  const sequence = Number(message.sequence);
+  if (!Number.isInteger(sequence) || sequence <= 0 || sequence > 0xffffffff) return fail(message.requestId, "XYG_WASM_INVALID_ARGUMENT", "tick sequence must be a nonzero u32", XYG_WASM_STATUS.INVALID_ARGUMENT);
+  if (lifecycle !== "initialized") return fail(message.requestId, "XYG_WASM_NOT_READY", "worker is not initialized");
+  const request = message.request;
+  if (!(request instanceof ArrayBuffer) || request.byteLength < 32) return fail(message.requestId, "XYG_WASM_INVALID_ARGUMENT", "tick request is not a bounded ArrayBuffer", XYG_WASM_STATUS.INVALID_ARGUMENT);
+  if (request.byteLength > maxArenaBytes) return fail(message.requestId, "XYG_WASM_RESOURCE_LIMIT", "tick request exceeds the worker byte budget", XYG_WASM_STATUS.RESOURCE_LIMIT);
+  if (new DataView(request).getUint32(12, true) !== sequence) return fail(message.requestId, "XYG_WASM_INVALID_ARGUMENT", "tick request header sequence does not match its envelope", XYG_WASM_STATUS.INVALID_ARGUMENT);
+  if (sequence <= tickSequenceWatermark) return fail(message.requestId, "XYG_WASM_STALE_SEQUENCE", "tick request sequence is stale", XYG_WASM_STATUS.STALE_SEQUENCE);
+  if (tickQueue.length + (activeTick ? 1 : 0) >= MAX_RETAINED_TICK_REQUESTS || retainedTickBytes + request.byteLength > maxArenaBytes) {
+    return fail(message.requestId, "XYG_WASM_RESOURCE_LIMIT", "pending tick requests exceed the worker queue bound", XYG_WASM_STATUS.RESOURCE_LIMIT);
+  }
+  tickSequenceWatermark = sequence;
+  retainedTickBytes += request.byteLength;
+  tickQueue.push(message);
+  startNextTick();
+}
+function cancelTicks(message: any) {
+  const sequence = Number(message.sequence);
+  if (activeTick?.requestId === message.requestId && activeTick.sequence === sequence) {
+    clearTimeout(activeTick.timer);
+    retainedTickBytes = 0; activeTick = null;
+    for (const pending of tickQueue) retainedTickBytes += pending.request.byteLength;
+    return startNextTick();
+  }
+  const index = tickQueue.findIndex((pending) => pending.requestId === message.requestId && Number(pending.sequence) === sequence);
+  if (index >= 0) retainedTickBytes = Math.max(0, retainedTickBytes - tickQueue.splice(index, 1)[0].request.byteLength);
+}
 function evidenceLifecycle(message: any) {
   if (!evidenceCapability || message.capability !== evidenceCapability) {
     return fail(message.requestId, "XYG_WASM_EVIDENCE_DISABLED", "lifecycle evidence is not enabled");
@@ -187,6 +280,8 @@ scope.onmessage = (event: MessageEvent<any>) => {
     } catch (cause) { lifecycle = "failed"; disposeRust(); fail(message.requestId, "XYG_WASM_TRAP", cause instanceof Error ? cause.message : "WASM frozen graph command trapped"); }
     return;
   }
+  if (message?.type === "ticks.resolve") { queueTicks(message); return; }
+  if (message?.type === "ticks.cancel") { cancelTicks(message); return; }
   if (message?.type === "evidence.lifecycle") { evidenceLifecycle(message); return; }
   if (message?.type === "diagnostics") { try { reply(message.requestId, snapshot()); } catch (cause) { fail(message.requestId, "XYG_WASM_NOT_READY", cause instanceof Error ? cause.message : "worker is not initialized"); } return; }
   if (message?.type === "cancel") {
@@ -197,5 +292,5 @@ scope.onmessage = (event: MessageEvent<any>) => {
     } catch (cause) { lifecycle = "failed"; disposeRust(); fail(message.requestId, "XYG_WASM_TRAP", cause instanceof Error ? cause.message : "WASM cancellation trapped"); }
     return;
   }
-  if (message?.type === "dispose") { lifecycle = "disposed"; for (const timer of queued.values()) clearTimeout(timer); if (active) clearTimeout(active.timer); queued.clear(); active = null; disposeRust(); reply(message.requestId, null); scope.close(); }
+  if (message?.type === "dispose") { lifecycle = "disposed"; for (const timer of queued.values()) clearTimeout(timer); if (active) clearTimeout(active.timer); rejectTicks("XYG_WASM_DISPOSED", "worker was disposed"); queued.clear(); active = null; disposeRust(); reply(message.requestId, null); scope.close(); }
 };

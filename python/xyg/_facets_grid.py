@@ -81,6 +81,8 @@ class FacetGrid:
                 f'"n":{len(blob)}' + "}"
             )
         js = export._javascript_for_inline_script(export._bundled_js("standalone"))
+        # Rust/WASM ticks (#1123) and density refinement need the inline worker.
+        inline_wasm = export._inline_wasm_script()
         title = export._html.escape(self.title or "XYG facets")
         # Grid title rendered once here; each panel's own chart title is its
         # facet label, so labels are not duplicated in a separate strip.
@@ -102,7 +104,7 @@ class FacetGrid:
 </style>
 {css}</head><body class="xy-facet-document">
 {heading}<div class="xy-facet-grid" id="xy-facet-grid"></div>
-<script>{js}</script>
+<script>{inline_wasm}{js}</script>
 <script>
 {export._DECODE_B64_JS}
 const panels=[{",".join(panels)}];

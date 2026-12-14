@@ -111,13 +111,29 @@ _STANDALONE_CSP = (
     # is reachable, so a standalone file stays self-contained offline.
     "font-src data:; "
     "connect-src 'none'; "
-    # blob: only — the density re-bin worker boots from a Blob URL of its own
-    # bundled source; no external worker script can ever load.
+    # blob: only — the inline Rust/WASM tick and density re-bin workers boot
+    # from Blob URLs of their own bundled source; no external worker script
+    # can ever load.
     "worker-src blob:; "
     "object-src 'none'; "
     "base-uri 'none'; "
     "form-action 'none'"
 )
+
+
+def _inline_wasm_script() -> str:
+    """The generated inline Rust/WASM worker artifact, or "" when absent.
+
+    A raw source checkout can build the ordinary TypeScript client without a
+    wasm32 toolchain. Then the document keeps its Rust-authored overview and
+    fails closed for ticks and density refinement with explicit diagnostics,
+    rather than emitting a broken partial inline contract. Release packaging
+    force-includes the checked artifact.
+    """
+    try:
+        return _javascript_for_inline_script(_bundled_js("xyg-wasm-inline"))
+    except FileNotFoundError:
+        return ""
 
 
 def _standalone_csp(*, wasm_ticks: bool, density: bool) -> str:
@@ -468,24 +484,15 @@ def to_html(
         )
     spec_js = _json_for_inline_script(spec)
     client_js = _javascript_for_inline_script(_bundled_js("standalone"))
-    # Density exports retain a bounded source sample; include the generated
-    # classic Rust/WASM worker beside that self-contained payload so file: URLs
-    # do not need a module worker or sibling fetch. Ordinary charts pay none
-    # of this byte cost.
-    inline_wasm_js = ""
+    # The generated classic Rust/WASM worker rides inside the document so
+    # file: URLs need no module worker or sibling fetch. It resolves axis ticks
+    # whenever no hosted `wasm_ticks` assets are named (#1123), and re-bins the
+    # retained sample of density traces.
     density = any(
         isinstance(trace, dict) and trace.get("tier") == "density"
         for trace in spec.get("traces", [])
     )
-    if density:
-        # A raw source checkout can build the ordinary TypeScript client
-        # without a wasm32 toolchain. Preserve the existing overview rather
-        # than emitting a broken partial inline contract; runtime reports its
-        # explicit no-refinement diagnostic in that case. Release/direct-browser
-        # packaging force-includes the checked artifact
-        # when it has been compiled.
-        with suppress(FileNotFoundError):
-            inline_wasm_js = _javascript_for_inline_script(_bundled_js("xyg-wasm-inline"))
+    inline_wasm_js = _inline_wasm_script() if density or tick_assets is None else ""
     csp = _standalone_csp(wasm_ticks=tick_assets is not None, density=density)
     title_html = _html.escape(fig.title or "xy")
     # One <script> block PER chunk: a script element's source is itself a V8

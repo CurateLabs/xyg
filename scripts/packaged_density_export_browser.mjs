@@ -15,7 +15,9 @@ const cases = [];
 try {
   for (const scenario of [
     { name: "missing-inline-module", code: "XYG_WASM_UNAVAILABLE", workers: 0 },
-    { name: "invalid-inline-module", code: "XYG_WASM_INIT_FAILED", workers: 1 },
+    // Two Workers: the density re-bin Worker and the page's shared inline tick
+    // Worker (#1123). Both fail initialization and must terminate.
+    { name: "invalid-inline-module", code: "XYG_WASM_INIT_FAILED", workers: 2 },
   ]) {
     const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
     const page = await context.newPage();
@@ -148,8 +150,10 @@ try {
           })}`);
         }
         // Allow the rejected module's worker disposal to finish; no pixel retry.
-        for (let i = 0; i < 8 && window.__densityWorkers.some(worker => !worker.terminated); i++) {
-          await new Promise(resolve => setTimeout(resolve, 0));
+        // Each disposal waits for a dispose acknowledgement (1 s fallback).
+        for (const deadline = Date.now() + 3000;
+          Date.now() < deadline && window.__densityWorkers.some(worker => !worker.terminated);) {
+          await new Promise(resolve => setTimeout(resolve, 10));
         }
         if (window.__densityWorkers.some(worker => !worker.terminated) || window.__densityUrls.size) {
           throw new Error("failed inline module leaked a Worker or object URL");

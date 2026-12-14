@@ -6,7 +6,7 @@ export type { XygGeoHostComm } from "./65_geo_host";
 import { bytesToSpan, decodeFrame, payloadBuffers, payloadCoherent, PROTOCOL } from "./00_header";
 import { ChartView } from "./50_chartview";
 import { MARK_KINDS, markOf } from "./55_marks";
-import { createXygWasmWorker, XygWasmError, XygWasmWorker } from "./47_wasm";
+import { createXygWasmWorker, XygWasmError, XygWasmWorker, type XygInlineWasmWorkerOptions } from "./47_wasm";
 export { encodeWasmDashboardPlan, decodeWasmDashboardPlan, planWasmDashboardResources, applyWasmDashboardResourceBudget, watchWasmDashboardResourceBudget } from "./49_wasm_dashboard";
 export type { XygWasmDashboardResource, XygWasmDashboardAdmissionController } from "./49_wasm_dashboard";
 import {
@@ -81,18 +81,46 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
     | { workerUrl?: unknown; worker_url?: unknown; wasm?: unknown }
     | null
     | undefined;
-  if (assets == null) {
-    view._publishTickFailure?.();
-    return;
-  }
-  const workerUrl = assets.workerUrl ?? assets.worker_url;
-  const wasm = assets.wasm;
   const observer = (globalThis as { __xygStandaloneObserver?: (event: object) => void }).__xygStandaloneObserver;
   const fail = (code: string, message: string, diagnostics: unknown = null) => {
     view._recordTickFailure?.(code, message);
     view._dispatchChartEvent?.("wasm_ticks_error", { code, message, diagnostics });
     if (typeof observer === "function") observer({ phase: "ticks_error", code, message });
   };
+  if (assets == null) {
+    // #1123: a self-contained document carries the checked inline Rust/WASM
+    // artifact. Resolve ticks through its classic Blob worker instead of
+    // failing closed; ticks stay Rust-owned and never fall back to TypeScript.
+    const inline = (globalThis as { __xygInlineWasm?: XygInlineWasmWorkerOptions["inline"] }).__xygInlineWasm;
+    if (!inline || view.comm) {
+      view._publishTickFailure?.();
+      return;
+    }
+    // One worker serves every chart in the document (a facet grid mounts one
+    // view per panel). Each attachment holds a counted share; the last
+    // release, or a failure, retires it.
+    let share: InlineTickShare;
+    try {
+      share = acquireInlineTickWorker(inline);
+    } catch (cause) {
+      const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
+      fail(code, cause instanceof Error ? cause.message : "inline tick worker could not start");
+      return;
+    }
+    // A worker that traps after start-up reports a terminal code; later
+    // mounts must start a fresh worker rather than borrow a dead one.
+    view.root?.addEventListener("xy:wasm_ticks_error", (event: Event) => {
+      if (event.target !== view.root) return;
+      const code = (event as CustomEvent).detail?.code;
+      if (code === "XYG_WASM_TRAP" || code === "XYG_WASM_NOT_READY" || code === "XYG_WASM_DISPOSED") {
+        retireInlineTickWorker(share.entry);
+      }
+    });
+    provisionTicks(view, () => share.entry.worker, fail, observer, "borrow", share.release);
+    return;
+  }
+  const workerUrl = assets.workerUrl ?? assets.worker_url;
+  const wasm = assets.wasm;
   if (typeof workerUrl !== "string" || !workerUrl || typeof wasm !== "string" || !wasm) {
     fail("XYG_WASM_UNAVAILABLE", "wasm_ticks requires explicit workerUrl and wasm");
     return;
@@ -102,17 +130,76 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
     fail("XYG_WASM_UNAVAILABLE", "wasm_ticks URLs must be explicit same-origin paths, not blob/data/CDN");
     return;
   }
+  provisionTicks(view, () => createXygWasmWorker({ workerUrl, wasm }), fail, observer);
+}
+
+type InlineTickEntry = { worker: XygWasmWorker; users: number; retired: boolean };
+type InlineTickShare = { entry: InlineTickEntry; release: () => void };
+let sharedInlineTick: InlineTickEntry | null = null;
+
+function acquireInlineTickWorker(inline: XygInlineWasmWorkerOptions["inline"]): InlineTickShare {
+  if (!sharedInlineTick) {
+    const entry: InlineTickEntry = { worker: createXygWasmWorker({ inline }), users: 0, retired: false };
+    sharedInlineTick = entry;
+    entry.worker.ready.catch(() => retireInlineTickWorker(entry));
+  }
+  const entry = sharedInlineTick;
+  entry.users++;
+  let released = false;
+  return {
+    entry,
+    release: () => {
+      if (released) return;
+      released = true;
+      if (--entry.users <= 0) {
+        if (sharedInlineTick === entry) sharedInlineTick = null;
+        void entry.worker.dispose();
+      }
+    },
+  };
+}
+
+/** Stop lending a failed worker. It is disposed now; holders release later. */
+function retireInlineTickWorker(entry: InlineTickEntry) {
+  if (entry.retired) return;
+  entry.retired = true;
+  if (sharedInlineTick === entry) sharedInlineTick = null;
+  void entry.worker.dispose();
+}
+
+function provisionTicks(
+  view: ChartView,
+  createWorker: () => XygWasmWorker,
+  fail: (code: string, message: string, diagnostics?: unknown) => void,
+  observer: ((event: object) => void) | undefined,
+  workerOwnership: "own" | "borrow" = "own",
+  release: () => void = () => {},
+) {
   try {
-    const worker = createXygWasmWorker({ workerUrl, wasm });
-    void attachWasmTicks(view, { worker, workerOwnership: "own" }).then((handle) => {
+    const worker = createWorker();
+    let installed = false;
+    void attachWasmTicks(view, { worker, workerOwnership }).then((handle) => {
+      // Release this attachment's borrowed share when the handle is disposed
+      // (ChartView.destroy -> handle.destroy -> dispose). Kept local to this
+      // module so the public attachWasmTicks surface is unchanged.
+      const dispose = handle.dispose.bind(handle);
+      (handle as { dispose: () => Promise<void> }).dispose = async () => {
+        try { await dispose(); } finally { release(); }
+      };
+      installed = true;
+      if (view._destroyed) { void handle.dispose(); return; }
       (globalThis as { __xygWasmTicks?: unknown }).__xygWasmTicks = handle;
       if (typeof observer === "function") observer({ phase: "ticks_ready", diagnostics: handle.diagnostics() });
     }).catch((cause) => {
+      // A failure after installation (an observer throwing) must not release
+      // a share the live handle still uses; its dispose releases it.
+      if (!installed) release();
       const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
       const message = cause instanceof Error ? cause.message : "wasm tick provisioning failed";
       if (typeof observer === "function") observer({ phase: "ticks_error", code, message });
     });
   } catch (cause) {
+    release();
     const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
     const message = cause instanceof Error ? cause.message : "wasm tick provisioning failed";
     fail(code, message, cause instanceof XygWasmError ? cause.diagnostics ?? null : null);

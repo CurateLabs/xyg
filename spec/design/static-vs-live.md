@@ -1,7 +1,7 @@
 # Static page vs live host capability contract
 
 Status: current-state inventory (2026-12-14). Public companion:
-`docs/guides/static-html-vs-live-hosts.md`. Open gaps: #1123 (offline ticks),
+`docs/guides/static-html-vs-live-hosts.md`. Open gaps: #1123 (offline ticks; static pages fixed, default widget open),
 #1124 (downloads in sandboxed hosts), #1125 (local MCP server for desktop chat
 apps).
 
@@ -10,10 +10,11 @@ apps).
 - **Static page**: the self-contained document from `to_html()`
   (`python/xyg/export.py`) and `FacetGrid.to_html()`
   (`python/xyg/_facets_grid.py`). It embeds the standalone client, the spec,
-  and base64 payload chunks. `to_html()` adds the optional inline Rust/WASM
-  worker for density traces only; `FacetGrid.to_html()` never embeds it and
-  has no `wasm_ticks` parameter, so facet pages never refine density and
-  never paint ticks. It mounts with `renderStandalone(el, spec, buf)` and no
+  base64 payload chunks, and the generated inline Rust/WASM classic worker
+  (`xyg-wasm-inline.js`). The worker resolves axis ticks and re-bins the
+  retained density sample. `to_html()` omits it only when hosted `wasm_ticks`
+  are named and no trace is density; `FacetGrid.to_html()` always embeds it
+  and has no `wasm_ticks` parameter. It mounts with `renderStandalone(el, spec, buf)` and no
   comm (`js/src/60_entries.ts`). Its CSP (`_STANDALONE_CSP`) allows inline
   script/style, `wasm-unsafe-eval`, `worker-src blob:`, `data:` images/fonts,
   and `connect-src 'none'`.
@@ -38,7 +39,7 @@ or skipped.
 | --- | --- | --- | --- |
 | Pan/zoom/reset, view history, `applyState` | full | + `on_view_change`, `set_view` | `57_viewstate.ts`; view-state.md §5 |
 | Decimated line zoom detail | shipped rows only | `view` re-decimates the window | `54_kernel.ts`; `channel.py` `view` |
-| Axis ticks/labels | **none** by default except Rust-scene colorbar ticks (fail closed, `data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`); full with hosted `wasm_ticks`; never in facet pages | **none** by default; full with served `widget(wasm_ticks=...)` (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`; api/browser-wasm.md "Dynamic viewport ticks"; #1123 |
+| Axis ticks/labels | full: Rust/WASM ticks through the embedded inline worker, following pan/zoom (#1123); fail closed (`data-xy-tick-state="failed-closed"`, one `xy:wasm_ticks_error`) only when the artifact is missing or the host CSP lacks `wasm-unsafe-eval` | **none** by default in the comm-backed widget; full with served `widget(wasm_ticks=...)` (`widget.py`) | `50_chartview.ts` `_axisTicks`; `60_entries.ts` `attachHostWasmTicks`; `wasm_inline_worker.ts` tick lane; api/browser-wasm.md "Dynamic viewport ticks"; `tests/test_offline_ticks.py` |
 | Hover readout | f32-decoded embedded values; no density hover | `pick` gives exact f64 (`exact: true`), `on_hover` | `52_tooltip.ts`; api/interaction.md §7 |
 | Click | DOM `xy:click` | `on_click` with exact row | `53_interaction.ts`; `channel.py` `click` |
 | Legend toggle | trace + category rows; density category hides sample overlay only | masked density re-bin | api/interaction.md legend section |
@@ -55,11 +56,16 @@ or skipped.
 
 ## 3. Size
 
-The standalone client is ~0.85 MB minified. Data travels as base64 (+33%).
-Density documents also inline `xyg-wasm-inline.js` (~2.5 MB: base64 of the
-optimized module plus the classic worker). Measured on 2026-12-14 (Linux
-x86_64, release core and WASM, current `main`, default themes, seed 7): 500-point
-line 876,025 B; 200k-point scatter 3,004,125 B; 2M-point density 3,757,296 B.
+The standalone client is ~0.85 MB minified, and the inline worker
+`xyg-wasm-inline.js` adds ~2.5 MB (base64 of the optimized module plus the
+classic worker). Data travels as base64 (+33%). Measured on 2026-12-14 (Linux
+x86_64, release core and WASM, default themes, seed 7) after #1123: 500-point
+line 3,414,168 B; 200k-point scatter 5,542,268 B; 2M-point density 3,760,477 B.
+Before #1123 only density documents carried the worker (line 876,025 B,
+scatter 3,004,125 B). The notebook `display="html"` output grows the same way:
+the 500-point line's `srcdoc` iframe is 3,449,777 B, against 911,411 B with
+hosted `wasm_ticks`, and a saved `.ipynb` carries that per chart output. Shrinking the module, or a tick-only module, is the
+follow-up that recovers this cost.
 Reproduce with `uv run python` on the script in §6. `EMBED_WARN_BYTES` (64 MiB) triggers a `RuntimeWarning`; the dossier
 §29 aggregate-only embed is not built.
 
@@ -72,11 +78,13 @@ WebGL2, with no console errors or CSP violations, inside
 (`default-src 'none'; script-src 'unsafe-inline'`, `worker-src blob:`,
 `connect-src 'none'`). That policy omits `wasm-unsafe-eval`, so it does not
 prove density refinement or any inline-WASM feature; a host lacking it keeps
-the density overview (`xy:wasm_density_no_refinement`). Whether Claude's and
-ChatGPT's frames allow `wasm-unsafe-eval` is unverified and gates #1123. The document's own meta CSP only
-narrows the host's. Known limits there: no tick labels (#1123), and modebar
-downloads are inert because such frames withhold download permission (#1124).
-Hosted `wasm_ticks` cannot help: chat viewers serve no sibling files.
+the density overview (`xy:wasm_density_no_refinement`). After #1123 the same harness with `'wasm-unsafe-eval'` added
+showed Rust/WASM ticks (`data-xy-tick-state="rust-wasm"`) on line, density, and
+four-panel facet exports, opened from `file:` and inside the sandboxed iframe;
+without it the axes fail closed as before. Whether Claude's and ChatGPT's
+frames allow `wasm-unsafe-eval` is unverified. The document's own meta CSP only
+narrows the host's. Modebar downloads are inert where frames withhold download
+permission (#1124).
 
 ## 5. Invariants
 
