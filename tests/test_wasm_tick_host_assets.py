@@ -132,7 +132,10 @@ def test_client_and_export_contract_stay_fail_closed() -> None:
     export_src = (ROOT / "python" / "xyg" / "export.py").read_text(encoding="utf-8")
     assert "function attachHostWasmTicks" in entries
     assert "attachHostWasmTicks(view, spec)" in entries
-    assert entries.count("attachHostWasmTicks(view, spec)") == 2
+    # renderStandalone attaches directly; the widget/graph host routes through
+    # attachViewWasmTicks with its kernel-served inline source (#1123).
+    assert entries.count("attachHostWasmTicks(view, spec)") == 1
+    assert "attachViewWasmTicks(view, viewSpec, widgetInline)" in entries
     assert "blob:|data:|javascript:" in entries
     assert "copy_wasm_tick_assets" in export_src
     assert "resolve_wasm_tick_assets" in export_src

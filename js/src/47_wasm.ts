@@ -27,9 +27,11 @@ export interface XygWasmWorkerOptions {
   evidenceCapability?: string;
 }
 
-/** Checked bytes plus a generated classic Worker IIFE for a file: export. */
+/** Checked bytes plus a generated classic Worker IIFE for a file: export.
+ * A self-contained document embeds the module as `base64`; the notebook
+ * widget receives the same module as raw `bytes` over its binary comm. */
 export interface XygInlineWasmWorkerOptions {
-  inline: { base64: string; classicWorkerSource: string };
+  inline: { base64?: string; bytes?: Uint8Array; classicWorkerSource: string };
   maxArenaBytes?: number;
   /** @internal Evidence-only capability; never selected by normal runtime policy. */
   evidenceCapability?: string;
@@ -298,13 +300,20 @@ export class XygWasmWorker {
     if (!inline && !options.workerUrl) {
       throw new TypeError("workerUrl is required; XYG does not guess worker asset paths");
     }
-    if (inline && (typeof options.inline?.base64 !== "string" || !options.inline.base64
+    const inlineBytes = inline ? options.inline?.bytes : undefined;
+    if (inline && (
+      ((typeof options.inline?.base64 !== "string" || !options.inline.base64)
+        && !(inlineBytes instanceof Uint8Array && inlineBytes.byteLength > 0))
         || typeof options.inline.classicWorkerSource !== "string" || !options.inline.classicWorkerSource)) {
-      throw new TypeError("inline worker requires generated base64 bytes and classic worker source");
+      throw new TypeError("inline worker requires generated base64 or raw module bytes and classic worker source");
     }
     // Validate and normalize the source before allocating a Worker so a bad
     // source cannot leak an otherwise unreachable worker process.
     const loaded = inline ? null : sourceMessage((options as XygWasmWorkerOptions).wasm);
+    // Raw bytes move into the worker as a private copy; the caller keeps its
+    // page-wide cache intact for later workers.
+    const inlineModule = inlineBytes instanceof Uint8Array && inlineBytes.byteLength > 0
+      ? inlineBytes.slice().buffer : null;
     const maxArenaBytes = options.maxArenaBytes ?? 16 * 1024 * 1024;
     if (!Number.isInteger(maxArenaBytes) || maxArenaBytes <= 0 || maxArenaBytes > XYG_WASM_MAX_ARENA_BYTES) {
       throw new RangeError(`maxArenaBytes must be an integer in 1..${XYG_WASM_MAX_ARENA_BYTES}`);
@@ -371,13 +380,15 @@ export class XygWasmWorker {
         {
           type: "init",
           requestId,
-          ...(inline ? { base64: (options as XygInlineWasmWorkerOptions).inline.base64 } : { source: loaded!.source }),
+          ...(inline
+            ? (inlineModule ? { wasm: inlineModule } : { base64: (options as XygInlineWasmWorkerOptions).inline.base64 })
+            : { source: loaded!.source }),
           ...(this.evidenceCapability ? { evidenceCapability: this.evidenceCapability } : {}),
           maxArenaBytes,
           expectedAbiVersion: XYG_WASM_ABI_VERSION,
           expectedSceneVersion: XYG_WASM_SCENE_VERSION,
         },
-        loaded?.transfer ?? [],
+        inlineModule ? [inlineModule] : loaded?.transfer ?? [],
       );
     } catch (cause) {
       this.pending.delete(requestId);

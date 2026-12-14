@@ -76,7 +76,18 @@ import "./58_graph";
 // Entry points
 // ---------------------------------------------------------------------------
 
+type InlineWasmArtifact = XygInlineWasmWorkerOptions["inline"];
+
 function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function }, spec: { wasm_ticks?: unknown }) {
+  attachViewWasmTicks(view, spec, null);
+}
+
+/** `attachHostWasmTicks` plus the notebook widget's kernel-served artifact. */
+function attachViewWasmTicks(
+  view: ChartView & { _dispatchChartEvent?: Function },
+  spec: { wasm_ticks?: unknown },
+  widgetInline: (() => Promise<InlineWasmArtifact>) | null,
+) {
   const assets = spec?.wasm_ticks as
     | { workerUrl?: unknown; worker_url?: unknown; wasm?: unknown }
     | null
@@ -91,32 +102,33 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
     // #1123: a self-contained document carries the checked inline Rust/WASM
     // artifact. Resolve ticks through its classic Blob worker instead of
     // failing closed; ticks stay Rust-owned and never fall back to TypeScript.
-    const inline = (globalThis as { __xygInlineWasm?: XygInlineWasmWorkerOptions["inline"] }).__xygInlineWasm;
-    if (!inline || view.comm) {
-      view._publishTickFailure?.();
+    const inline = (globalThis as { __xygInlineWasm?: InlineWasmArtifact }).__xygInlineWasm;
+    if (inline && !view.comm) {
+      attachInlineTicks(view, inline, fail, observer);
       return;
     }
-    // One worker serves every chart in the document (a facet grid mounts one
-    // view per panel). Each attachment holds a counted share; the last
-    // release, or a failure, retires it.
-    let share: InlineTickShare;
-    try {
-      share = acquireInlineTickWorker(inline);
-    } catch (cause) {
-      const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
-      fail(code, cause instanceof Error ? cause.message : "inline tick worker could not start");
-      return;
-    }
-    // A worker that traps after start-up reports a terminal code; later
-    // mounts must start a fresh worker rather than borrow a dead one.
-    view.root?.addEventListener("xy:wasm_ticks_error", (event: Event) => {
-      if (event.target !== view.root) return;
-      const code = (event as CustomEvent).detail?.code;
-      if (code === "XYG_WASM_TRAP" || code === "XYG_WASM_NOT_READY" || code === "XYG_WASM_DISPOSED") {
-        retireInlineTickWorker(share.entry);
+    if (widgetInline) {
+      // The comm-backed notebook widget has no embedded artifact; its kernel
+      // serves the same checked module once per page over the binary comm.
+      // Until it arrives the axes stay failed-closed (no TypeScript ticks).
+      let pending: Promise<InlineWasmArtifact>;
+      try {
+        pending = widgetInline();
+      } catch (cause) {
+        fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
+          cause instanceof Error ? cause.message : "inline tick artifact request failed");
+        return;
       }
-    });
-    provisionTicks(view, () => share.entry.worker, fail, observer, "borrow", share.release);
+      pending.then((artifact) => {
+        if (!view._destroyed) attachInlineTicks(view, artifact, fail, observer);
+      }, (cause) => {
+        if (view._destroyed) return;
+        fail(cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE",
+          cause instanceof Error ? cause.message : "inline tick artifact is unavailable");
+      });
+      return;
+    }
+    view._publishTickFailure?.();
     return;
   }
   const workerUrl = assets.workerUrl ?? assets.worker_url;
@@ -133,13 +145,108 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
   provisionTicks(view, () => createXygWasmWorker({ workerUrl, wasm }), fail, observer);
 }
 
-type InlineTickEntry = { worker: XygWasmWorker; users: number; retired: boolean };
+function attachInlineTicks(
+  view: ChartView,
+  inline: InlineWasmArtifact,
+  fail: (code: string, message: string, diagnostics?: unknown) => void,
+  observer: ((event: object) => void) | undefined,
+) {
+  // One worker serves every chart in the document (a facet grid mounts one
+  // view per panel) or every view of one widget model. Each attachment holds
+  // a counted share; the last release, or a failure, retires it.
+  let share: InlineTickShare;
+  try {
+    share = acquireInlineTickWorker(inline);
+  } catch (cause) {
+    const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
+    fail(code, cause instanceof Error ? cause.message : "inline tick worker could not start");
+    return;
+  }
+  // A worker that traps after start-up reports a terminal code; later
+  // mounts must start a fresh worker rather than borrow a dead one.
+  view.root?.addEventListener("xy:wasm_ticks_error", (event: Event) => {
+    if (event.target !== view.root) return;
+    const code = (event as CustomEvent).detail?.code;
+    if (code === "XYG_WASM_TRAP" || code === "XYG_WASM_NOT_READY" || code === "XYG_WASM_DISPOSED") {
+      retireInlineTickWorker(share.entry);
+    }
+  });
+  provisionTicks(view, () => share.entry.worker, fail, observer, "borrow", share.release);
+}
+
+// #1123 notebook widget delivery. anywidget imports this ESM once per widget
+// model, so module state is per model; the artifact cache lives on the page
+// global instead, keyed by digest, so one kernel reply serves every widget
+// model of the same XYG build on the page.
+type WidgetInlineEntry = {
+  promise: Promise<InlineWasmArtifact>;
+  resolve: (artifact: InlineWasmArtifact) => void;
+  reject: (cause: unknown) => void;
+  requestedAt: number;
+  settled: boolean;
+};
+const WIDGET_INLINE_CACHE = Symbol.for("xyg.widget.inline-wasm.v1");
+// A request still unanswered after this long (its model closed, or the kernel
+// went away) may be re-sent by the next mounting widget; any reply settles it.
+const WIDGET_INLINE_RETRY_MS = 15_000;
+
+function widgetInlineSource(model: any): (() => Promise<InlineWasmArtifact>) | null {
+  const digest = model?.get?.("_inline_wasm");
+  if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) return null;
+  return () => {
+    const owner = globalThis as { [WIDGET_INLINE_CACHE]?: Map<string, WidgetInlineEntry> };
+    const cache = owner[WIDGET_INLINE_CACHE] ??= new Map();
+    let entry = cache.get(digest);
+    if (entry && (entry.settled || Date.now() - entry.requestedAt < WIDGET_INLINE_RETRY_MS)) return entry.promise;
+    if (!entry) {
+      let resolve!: WidgetInlineEntry["resolve"];
+      let reject!: WidgetInlineEntry["reject"];
+      const promise = new Promise<InlineWasmArtifact>((ok, no) => { resolve = ok; reject = no; });
+      entry = { promise, resolve, reject, requestedAt: 0, settled: false };
+      cache.set(digest, entry);
+    }
+    const current = entry;
+    current.requestedAt = Date.now();
+    const onReply = (content: any, buffers: any[]) => {
+      if (content?.type !== "xyg_inline_wasm") return;
+      model.off?.("msg:custom", onReply);
+      if (current.settled) return;
+      current.settled = true;
+      const raw = buffers?.[0];
+      const bytes = raw instanceof DataView
+        ? new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+        : raw instanceof ArrayBuffer ? new Uint8Array(raw.slice(0)) : null;
+      if (content.sha256 !== digest || !bytes?.byteLength
+          || typeof content.worker !== "string" || !content.worker) {
+        if (cache.get(digest) === current) cache.delete(digest);
+        current.reject(new XygWasmError("XYG_WASM_UNAVAILABLE",
+          "the kernel did not serve the inline Rust/WASM tick artifact this widget names"));
+        return;
+      }
+      current.resolve({ bytes, classicWorkerSource: content.worker });
+    };
+    model.on("msg:custom", onReply);
+    try {
+      model.send({ type: "xyg_inline_wasm_request", sha256: digest }, {}, []);
+    } catch (cause) {
+      // No live comm (a reopened notebook without its kernel): the request
+      // stays retryable by a later mount and this view stays failed-closed.
+      model.off?.("msg:custom", onReply);
+      current.requestedAt = 0;
+      throw new XygWasmError("XYG_WASM_UNAVAILABLE",
+        cause instanceof Error ? cause.message : "no kernel comm to request the inline tick artifact");
+    }
+    return current.promise;
+  };
+}
+
+type InlineTickEntry = { worker: XygWasmWorker; users: number; retired: boolean; source: InlineWasmArtifact };
 type InlineTickShare = { entry: InlineTickEntry; release: () => void };
 let sharedInlineTick: InlineTickEntry | null = null;
 
-function acquireInlineTickWorker(inline: XygInlineWasmWorkerOptions["inline"]): InlineTickShare {
-  if (!sharedInlineTick) {
-    const entry: InlineTickEntry = { worker: createXygWasmWorker({ inline }), users: 0, retired: false };
+function acquireInlineTickWorker(inline: InlineWasmArtifact): InlineTickShare {
+  if (!sharedInlineTick || sharedInlineTick.source !== inline) {
+    const entry: InlineTickEntry = { worker: createXygWasmWorker({ inline }), users: 0, retired: false, source: inline };
     sharedInlineTick = entry;
     entry.worker.ready.catch(() => retireInlineTickWorker(entry));
   }
@@ -208,7 +315,9 @@ function provisionTicks(
 
 export function render({ model, el }) {
   const spec = model._xygChunkedPacket?.spec || model.get("spec");
-  if (spec?.graph_host === true) return renderGraphHost({model,el,attachTicks:attachHostWasmTicks});
+  const widgetInline = widgetInlineSource(model);
+  const attachTicks = (view, viewSpec) => attachViewWasmTicks(view, viewSpec, widgetInline);
+  if (spec?.graph_host === true) return renderGraphHost({model,el,attachTicks});
   if (spec?.geo_host === true) return renderGeoHost({model,el});
   const buffer = payloadBuffers(spec, model._xygChunkedPacket?.buffers || model.get("buffers"));
   if (spec.chunked && model._xygChunkedActiveView) {
@@ -281,7 +390,7 @@ export function render({ model, el }) {
       model.send({type: "chunked_unmount", mount: chunkedMount}, {}, []);
     };
   }
-  attachHostWasmTicks(view, spec);
+  attachTicks(view, spec);
   // Streaming append rides the spec+buffers trait update itself (§29): one
   // comm message per tick that doubles as notebook-reopen state. A fresh
   // render above already painted the streamed state, so only a *subsequent*

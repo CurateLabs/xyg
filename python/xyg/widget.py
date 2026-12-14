@@ -9,8 +9,13 @@ no CDN (§33.2, airgapped notebooks).
 from __future__ import annotations
 
 import asyncio
+import base64
+import functools
+import hashlib
+import json
 import math
 import pathlib
+import re
 import struct
 import threading
 from concurrent.futures import Future
@@ -30,6 +35,65 @@ if TYPE_CHECKING:
 _STATIC = pathlib.Path(__file__).parent / "static"
 
 __all__ = ["FigureWidget", "Selection", "bundled_js"]
+
+
+# The generated inline Rust/WASM artifact (`js/package-wasm.mjs`) is one line:
+# a checked digest, the optimized module as base64, and the classic Blob
+# worker source. The widget ships the decoded module bytes, not this script.
+_INLINE_WASM_ARTIFACT = re.compile(
+    r'globalThis\.__xygInlineWasm=\{sha256:("[0-9a-f]{64}"),base64:("[A-Za-z0-9+/=]+"),'
+    r'classicWorkerSource:(".*")\};\s*\Z',
+    re.S,
+)
+_INLINE_WASM_REQUEST = "xyg_inline_wasm_request"
+_INLINE_WASM_REPLY = "xyg_inline_wasm"
+
+
+@functools.lru_cache(maxsize=1)
+def _inline_wasm_artifact() -> "tuple[str, bytes, str] | None":
+    """(sha256, module bytes, classic worker source), or None when absent.
+
+    #1123: the comm-backed widget resolves Rust/WASM ticks through the same
+    embedded inline worker as a self-contained export. A source checkout
+    without the wasm32 artifact, or an artifact whose bytes do not match its
+    digest, yields None and the widget keeps failing closed for ticks.
+    """
+    from .export import _bundled_js
+
+    try:
+        source = _bundled_js("xyg-wasm-inline")
+    except FileNotFoundError:
+        return None
+    body = source.split("\n", 1)[1] if source.startswith("/*") else source
+    match = _INLINE_WASM_ARTIFACT.match(body)
+    if match is None:
+        return None
+    digest, encoded, worker = (json.loads(group) for group in match.groups())
+    module = base64.b64decode(encoded, validate=True)
+    if hashlib.sha256(module).hexdigest() != digest or not worker:
+        return None
+    return digest, module, worker
+
+
+def _reply_inline_wasm(widget: Any, content: Any) -> bool:
+    """Answer one tick-artifact request; True when `content` was one.
+
+    The browser asks once per page (keyed by digest, shared by every widget
+    model there), so the ~1.9 MB module crosses the comm as one raw binary
+    frame on first use instead of riding every widget's synced state.
+    """
+    if not isinstance(content, dict) or content.get("type") != _INLINE_WASM_REQUEST:
+        return False
+    artifact = _inline_wasm_artifact()
+    if artifact is None or content.get("sha256") != artifact[0]:
+        widget.send({"type": _INLINE_WASM_REPLY, "sha256": None})
+        return True
+    digest, module, worker = artifact
+    widget.send(
+        {"type": _INLINE_WASM_REPLY, "sha256": digest, "worker": worker},
+        buffers=[memoryview(module)],
+    )
+    return True
 
 
 def bundled_js(which: str = "widget") -> str:
@@ -61,6 +125,10 @@ class FigureWidget(anywidget.AnyWidget):
     # `spec.buffer_layout`, not the trait shape (older saved outputs may
     # still hold a packed blob).
     buffers = traitlets.Any().tag(sync=True)
+    # Digest of the inline Rust/WASM tick artifact this kernel can serve on
+    # request (#1123), or "" when it has none or hosted `wasm_ticks` are set.
+    # Kept off `spec` so appends and chunked frames cannot drop it.
+    _inline_wasm = traitlets.Unicode("").tag(sync=True)
 
     def __init__(
         self,
@@ -97,7 +165,11 @@ class FigureWidget(anywidget.AnyWidget):
             from .export import resolve_wasm_tick_assets
 
             spec["wasm_ticks"] = resolve_wasm_tick_assets(wasm_ticks)
-        super().__init__(spec=spec, buffers=bufs, **kwargs)
+            inline_digest = ""
+        else:
+            artifact = _inline_wasm_artifact()
+            inline_digest = artifact[0] if artifact is not None else ""
+        super().__init__(spec=spec, buffers=bufs, _inline_wasm=inline_digest, **kwargs)
         self.on_msg(self._on_custom_msg)
         source = getattr(figure, "_chunked_live", None)
         if source is not None:
@@ -232,6 +304,8 @@ class FigureWidget(anywidget.AnyWidget):
     def _on_custom_msg(self, widget: Any, content: Any, msg_buffers: Any) -> None:
         # All dispatch and callback semantics live in channel.handle_message
         # (wire-protocol.md) — this widget only owns the anywidget comm send.
+        if _reply_inline_wasm(self, content):
+            return
         if self._chunked_binding is not None and self._chunked_binding.message(content):
             return
         reply = handle_message(self._figure, content, msg_buffers, callbacks=self._callbacks)

@@ -3,7 +3,8 @@ import {executeFrozenGraph} from "./wasm_frozen_graph";
 
 // The self-contained HTML runtime cannot load a module Worker from file:. This
 // deliberately small classic-worker entry has the same aggregate protocol as
-// wasm_worker.ts, but accepts only inline base64 WASM bytes. Vite emits it as
+// wasm_worker.ts, but accepts only inline WASM bytes (embedded base64, or the
+// raw module a notebook widget received over its comm). Vite emits it as
 // an IIFE and package-wasm embeds that source alongside the checked bytes.
 import {
   bindXygWasmExports,
@@ -69,7 +70,11 @@ async function initialize(message: any) {
   if (lifecycle !== "idle") return fail(message.requestId, "XYG_WASM_ALREADY_INITIALIZED", "worker cannot be reinitialized");
   lifecycle = "initializing";
   try {
-    const module = await WebAssembly.compile(Uint8Array.from(bytes(message.base64)).buffer);
+    // A notebook widget posts the module as a raw ArrayBuffer received over
+    // its binary comm; a self-contained document posts its embedded base64.
+    const source = message.wasm instanceof ArrayBuffer && message.wasm.byteLength > 0
+      ? message.wasm : Uint8Array.from(bytes(message.base64)).buffer;
+    const module = await WebAssembly.compile(source);
     if (WebAssembly.Module.imports(module).length) throw new Error("XYG WASM module must not request ambient imports");
     const bound = bindXygWasmExports(await WebAssembly.instantiate(module, {}));
     const budget = Number(message.maxArenaBytes);

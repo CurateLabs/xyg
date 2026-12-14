@@ -19,7 +19,7 @@ from ._graph_session import GraphSessionError, GraphSessionStatus
 from ._graph_widget_identity import NotebookGraphIdentity
 from .channel import _SelectionRefused, handle_message
 from .graph_layout import GraphLayoutController
-from .widget import FigureWidget
+from .widget import FigureWidget, _reply_inline_wasm
 
 
 class _GraphSelection(Selection):
@@ -416,6 +416,8 @@ class GraphWidget(FigureWidget):
                         self._on_custom_msg, widget, content, msg_buffers
                     )
                 return
+        if _reply_inline_wasm(self, content):
+            return
         if content.get("graph_instance") != self._instance:
             return
         epoch = content.get("graph_epoch")
