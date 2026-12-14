@@ -29,7 +29,8 @@ def test_consumer_frameworks_are_dev_only() -> None:
     data = tomllib.loads(ROOT.joinpath("pyproject.toml").read_text(encoding="utf-8"))
     project = data["project"]
     groups = data["dependency-groups"]
-    assert not project.get("optional-dependencies")
+    # The one optional extra is the local MCP server (#1125); no framework extra.
+    assert project.get("optional-dependencies") == {"mcp": ["mcp>=2.3,<3"]}
     assert {"dev", "codspeed", "consumers"} <= groups.keys()
     requirements = [
         requirement
@@ -63,3 +64,29 @@ def test_core_package_does_not_import_consumer_frameworks() -> None:
                     violations.append(f"{path.relative_to(ROOT)} imports from {node.module}")
 
     assert violations == [], f"python/xyg must stay framework-free: {violations}"
+
+
+def test_only_the_mcp_server_imports_the_mcp_sdk() -> None:
+    # `xyg.mcp._server` is the single module that imports the optional SDK at
+    # load; `xyg.mcp/__init__` imports it only lazily (require_sdk) or for
+    # typing, which tests/test_mcp_optional.py proves at runtime. Every other
+    # module stays importable without the extra (spec/design/mcp-server.md §5).
+    allowed = {CORE_PACKAGE / "mcp" / "_server.py", CORE_PACKAGE / "mcp" / "__init__.py"}
+    violations: list[str] = []
+    for path in sorted(CORE_PACKAGE.rglob("*.py")):
+        if path in allowed:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            violations.extend(
+                f"{path.relative_to(ROOT)} imports {name}"
+                for name in names
+                if name.split(".", 1)[0] in {"mcp", "mcp_types"}
+            )
+    assert violations == []

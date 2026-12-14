@@ -235,6 +235,17 @@ def test_verify_wheel_accepts_normalized_metadata_spacing(tmp_path: Path) -> Non
     verify_wheel.verify_wheel(whl, expect_native=True)
 
 
+def test_verify_wheel_accepts_the_mcp_extra(tmp_path: Path) -> None:
+    # The one optional extra, exactly as hatchling emits it (#1125).
+    whl = tmp_path / "xyg-0.0.1-py3-none-macosx_11_0_arm64.whl"
+    metadata = (
+        DEFAULT_METADATA + "\nProvides-Extra: mcp\nRequires-Dist: mcp<3,>=2.3; extra == 'mcp'"
+    )
+    _write_wheel(whl, metadata=metadata)
+
+    verify_wheel.verify_wheel(whl, expect_native=True)
+
+
 def test_verify_wheel_accepts_zero_padded_dependency_floors(tmp_path: Path) -> None:
     whl = tmp_path / "xyg-0.0.1-py3-none-macosx_11_0_arm64.whl"
     metadata = DEFAULT_METADATA.replace("anywidget>=0.9", "anywidget>=0.9.0").replace(
@@ -354,6 +365,20 @@ def test_verify_wheel_rejects_missing_metadata_file(tmp_path: Path) -> None:
         ),
         (DEFAULT_METADATA + "\nRequires-Dist: streamlit>=1.56", "only XYG base dependencies"),
         (DEFAULT_METADATA + "\nProvides-Extra: reflex", "no Provides-Extra"),
+        (
+            DEFAULT_METADATA
+            + "\nProvides-Extra: mcp\nRequires-Dist: starlette>=0.36; extra == 'mcp'",
+            "only XYG base dependencies",
+        ),
+        (
+            DEFAULT_METADATA + "\nRequires-Dist: mcp<3,>=2.3",
+            "only XYG base dependencies",
+        ),
+        (
+            DEFAULT_METADATA
+            + "\nRequires-Dist: mcp<3,>=2.3; extra == 'mcp' and python_version < '3.12'",
+            "only XYG base dependencies",
+        ),
         (
             DEFAULT_METADATA
             + "\nRequires-Dist: plotly>=5; extra == 'bench'\nProvides-Extra: bench",

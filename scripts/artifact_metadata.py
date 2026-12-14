@@ -6,6 +6,22 @@ import re
 from email.message import Message
 
 BASE_DEPENDENCY_FLOORS = (("anywidget", "0.9"), ("numpy", "1.24"))
+# The one optional extra: `xyg[mcp]`, the local stdio MCP server (#1125,
+# spec/design/mcp-server.md). Each extra may name only its own packages, and
+# only under its own `extra == "..."` marker; no framework extra ships.
+OPTIONAL_EXTRAS = {"mcp": frozenset({"mcp"})}
+_EXTRA_MARKER = re.compile(r"""^\s*extra\s*==\s*(['"])(?P<extra>[a-z0-9-]+)\1\s*$""")
+
+
+def _optional_extra_requirement(requirement: str) -> bool:
+    """True for `<pkg>...; extra == "<name>"` naming an allowed extra's package."""
+    if ";" not in requirement:
+        return False
+    marker = _EXTRA_MARKER.match(requirement.split(";", 1)[1])
+    if marker is None:
+        return False
+    allowed = OPTIONAL_EXTRAS.get(marker.group("extra"))
+    return allowed is not None and _dependency_name(requirement) in allowed
 
 
 def _dependency_name(requirement: str) -> str:
@@ -54,11 +70,17 @@ def dependency_metadata_errors(metadata: Message) -> list[str]:
         base_minimum = base_floors.get(name)
         if base_minimum is not None and _is_valid_base_requirement(requirement, name, base_minimum):
             continue
+        if _optional_extra_requirement(requirement):
+            continue
         unexpected_requirements.append(requirement)
     if unexpected_requirements:
         errors.append(f"only XYG base dependencies in Requires-Dist ({unexpected_requirements})")
 
     provided_extras = {extra.strip().lower() for extra in metadata.get_all("Provides-Extra") or []}
-    if provided_extras:
-        errors.append(f"no Provides-Extra entries allowed (got {sorted(provided_extras)})")
+    unknown_extras = provided_extras - OPTIONAL_EXTRAS.keys()
+    if unknown_extras:
+        errors.append(
+            f"no Provides-Extra entries allowed except {sorted(OPTIONAL_EXTRAS)} "
+            f"(got {sorted(unknown_extras)})"
+        )
     return errors
