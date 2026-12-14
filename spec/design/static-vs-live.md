@@ -50,7 +50,7 @@ or skipped.
 | `append()` streaming | absent (snapshot) | incremental tails | `60_entries.ts`; append smoke |
 | Animation | full | + animation callbacks | animation.md §4, §6 |
 | Keyboard traversal, aria-live readout | full | exact readout values | api/interaction.md §8 |
-| Modebar PNG/JPEG/WebP/SVG/CSV | cancelable `xy:export` (host save hook), then `<a download>` on a Blob URL; framed charts also offer an in-chart save dialog (image to save by hand, clipboard copy), `export_config(delivery=)` selects download/dialog; CSV = embedded f32-decoded rows, no density rows | Python `to_image()` from canonical data | `53_interaction.ts` `_deliverExport`; api/export.md §1.1; `tests/test_sandboxed_downloads.py`; #1124 |
+| Modebar PNG/JPEG/WebP/SVG/CSV | cancelable `xy:export` (host save hook), then `<a download>` on a Blob URL; charts in frames nobody vouched for (no `xyg-frame-downloads` meta from a direct child of the top page) also offer an in-chart save dialog (image to save by hand, clipboard copy), `export_config(delivery=)` selects download/dialog; CSV = embedded f32-decoded rows, no density rows | Python `to_image()` from canonical data | `53_interaction.ts` `_deliverExport`; api/export.md §1.1; `tests/test_sandboxed_downloads.py`; #1124 |
 | Graph/geo/temporal | frozen offline exports | live sessions, layout, geo LOD, scrubbing | temporal-graph-frozen.md; geo-frozen-export.md |
 | Python callbacks | absent | required | api/interaction.md §3 |
 
@@ -91,7 +91,11 @@ blocks the async Clipboard API. Hosts with a save API cancel `xy:export` and
 take the Blob. `tests/test_sandboxed_downloads.py` covers all five formats in
 `<iframe sandbox="allow-scripts">`, through a host handler and through the
 dialog. The notebook `display="html"` iframe grants `allow-downloads` and
-`clipboard-write`. Whether Claude's or ChatGPT's frames permit `execCommand`
+`clipboard-write` and declares the grant with
+`<meta name="xyg-frame-downloads" content="allowed">`, as does the Streamlit
+example (whose component iframe grants `allow-downloads`; checked by
+`scripts/consumer_apps_smoke.mjs`). Those frames show no notice when they are
+direct children of the top page. Whether Claude's or ChatGPT's frames permit `execCommand`
 copy or context-menu image saving is unverified.
 
 ## 5. Invariants

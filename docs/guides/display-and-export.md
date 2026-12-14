@@ -123,8 +123,10 @@ Chat artifacts, many app iframes, and `<iframe sandbox>` without
 `allow-downloads` block the download without telling the page, so the chart
 cannot know whether a file was saved. `delivery` sets what happens:
 
-- `"auto"` (default) starts the download. When the chart is inside a frame,
-  it also shows a short-lived **Save options** notice. The notice opens an
+- `"auto"` (default) starts the download. When the chart is inside a frame
+  that may block downloads, it also shows a short-lived **Save options**
+  notice. The notice stays while you point at it or tab into it, and Escape
+  closes it. The notice opens an
   in-chart dialog that shows the image, which you can right-click or
   long-press to save, and copy buttons for SVG and CSV (and PNG where the
   browser allows). It says "Copied" only when the copy succeeded.
@@ -143,8 +145,13 @@ document.addEventListener("xy:export", (event) => {
 });
 ~~~
 
-The notebook `display="html"` iframe allows downloads and clipboard writes,
-unless the notebook app around it blocks them.
+If your page builds the iframe itself and grants `allow-downloads`, add
+`<meta name="xyg-frame-downloads" content="allowed">` to the chart document.
+The notice is then skipped when the iframe sits directly in the top-level
+page. The notebook `display="html"` iframe does this, and so does the
+Streamlit example. A notebook nested inside another frame, such as in VS Code
+or Colab, still shows the notice, because it cannot know whether its outer
+frame allows downloads.
 
 ## Standalone HTML
 

@@ -69,22 +69,39 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    host or wrapper page with its own save API (a chat artifact's save
    capability, a `postMessage` bridge to a parent page, a VS Code webview
    message) receives the bytes. The event fires after raster encoding, so a
-   save API that needs user activation still runs within Chromium's transient
-   activation window of the click.
+   save API that needs user activation usually still runs within Chromium's
+   transient activation window of the click (about 5 s). A very large raster
+   encode can outlast that window, and the host's API may then refuse. A
+   chart destroyed before its encode resolves dispatches nothing and adds no
+   DOM.
 2. **Delivery** (`export_config(delivery=...)`, default `"auto"`):
    - `"download"`: `<a download>` on a Blob URL only (the pre-#1124 path).
-   - `"auto"`: the same download. When the chart runs inside a frame
-     (`window.self !== window.top`), it also shows a `role="status"` notice
+   - `"auto"`: the same download. When the chart runs inside a frame whose
+     download policy is unknown, it also shows a `role="status"` notice
      (`[data-xy-export-offer]`, "No download? This viewer may block
-     downloads." with a **Save options** button), which removes itself after
-     12 s.
+     downloads." with **Save options** and dismiss buttons). The notice
+     removes itself after 12 s. The timer pauses while the pointer is over
+     the notice or focus is inside it, and restarts when both leave. Escape
+     closes it. When it closes with focus inside, focus moves to the export
+     trigger, not `<body>`.
+   - A frame's download policy is unknown unless the frame's builder vouches
+     for it. A host that creates the iframe with `allow-downloads` adds
+     `<meta name="xyg-frame-downloads" content="allowed">` to the document.
+     The client honors that only when the frame's parent is the top-level
+     page (`window.parent === window.top`), because a frame cannot vouch for
+     its ancestors. The notebook `display="html"` iframe (`notebook_iframe`)
+     and the Streamlit example embed declare it. A notebook output nested
+     in another frame (VS Code webviews, Colab) keeps the notice.
    - `"dialog"`: no download attempt; the save dialog opens directly. Use it
      for hosts known to block downloads.
 3. **Save dialog** (`[data-xy-export-dialog]`, `role="dialog"`, non-modal,
    inside the chart root). Image formats (PNG/JPEG/WebP/SVG) show the export
    as an `<img>` with a `data:` URL, which the user can right-click or
    long-press to save. A `blob:` URL would be blocked by the standalone CSP's
-   `img-src data:`. SVG and CSV get a Copy button, and PNG gets one where
+   `img-src data:`. Images over 32 MiB (`EXPORT_PREVIEW_MAX_BYTES`) get no
+   preview; the status line says the image is too large and suggests a lower
+   export scale. A failed `FileReader` or an `<img>` that will not decode
+   writes a visible "preview could not be created" status. SVG and CSV get a Copy button, and PNG gets one where
    `ClipboardItem` exists. CSV also shows a read-only text area. Copy tries
    `navigator.clipboard` and, for text, falls back to `execCommand("copy")`
    on the selected text area, because a sandboxed frame's permissions policy
@@ -92,8 +109,9 @@ The modebar exporters (`53_interaction.ts` `_exportRaster`, `_exportSvg`,
    when one of those calls confirmed the write. Otherwise it says the viewer
    blocked clipboard access and reveals and selects the text for a manual
    copy. Escape or the close button dismisses it and returns focus to the
-   export trigger. Neither element is serialized into SVG/PNG exports, and
-   `destroy()` removes both.
+   export trigger. Under `@media (pointer:coarse)`, notice and dialog buttons
+   are at least 44 px square. Neither element is serialized into SVG/PNG
+   exports, and `destroy()` removes both.
 
 **Why "auto" offers rather than detects.** A page cannot read its frame's
 sandbox flags, and Chromium neither throws nor fires an event when it drops a
@@ -101,11 +119,10 @@ sandboxed download (it does not even log to the page console). An opaque
 origin is no signal either: `file:` pages are opaque and can download, while a
 frame with `allow-same-origin` can still lack `allow-downloads`. So the client
 never claims a download happened or failed. It tries the download, and in the
-one context where blocking is plausible (any frame) it offers the fallback
-next to it. Top-level pages, where downloads work, get no extra chrome.
-Streamlit `components.html` frames and the notebook frame also show the
-notice; `delivery="download"` removes it. A host that knows better cancels
-`xy:export` or sets `delivery`.
+one context where blocking is plausible (a frame nobody vouched for) it
+offers the fallback next to it. Top-level pages, where downloads work, get no
+extra chrome. A host that builds the frame declares `xyg-frame-downloads`, and
+an author who knows the viewer sets `delivery` or cancels `xy:export`.
 
 **What the browser CSV contains.** The rows embedded in the page, not
 canonical data. Columns are `trace,name,kind,index,x,y,x0,x1,y0,y1,value`.

@@ -67,8 +67,9 @@ limits apply:
   policy omits `wasm-unsafe-eval` shows the chart without tick labels, keeps
   the density overview, and reports `xy:wasm_ticks_error` and
   `xy:wasm_density_no_refinement`.
-- Some viewers block downloads without telling the page. Inside a frame, the
-  chart still starts the download and also shows a **Save options** notice.
+- Some viewers block downloads without telling the page. Inside a frame that
+  may block them, the chart still starts the download and also shows a
+  **Save options** notice.
   It opens a dialog where you can right-click or long-press the image to save
   it, or copy SVG/CSV to the clipboard. `export_config(delivery="dialog")`
   skips the download and opens the dialog directly. A page that has its own

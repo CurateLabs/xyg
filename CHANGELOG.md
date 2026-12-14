@@ -38,9 +38,13 @@ its acceptance remains gated by #108.
   `<iframe sandbox="allow-scripts">` (#1124). Each export first dispatches a
   cancelable `xy:export` DOM event carrying `{format, filename, mime, blob,
   size, delivery}`; a handler that calls `preventDefault()` takes the bytes
-  and the browser download is skipped. In a frame, the default `"auto"`
-  delivery still starts the download and adds a self-dismissing "Save
-  options" notice; its in-chart dialog shows the image to save by hand and
+  and the browser download is skipped. In a frame that may block downloads,
+  the default `"auto"` delivery still starts the download and adds a "Save
+  options" notice. The notice closes itself after 12 s, pauses under the
+  pointer or focus, and closes on Escape. A host that creates the frame with
+  `allow-downloads` suppresses the notice with
+  `<meta name="xyg-frame-downloads" content="allowed">`, as the notebook
+  iframe and Streamlit example now do. The notice's in-chart dialog shows the image to save by hand and
   copies SVG/CSV (and PNG where the browser allows) to the clipboard,
   reporting only confirmed copies. New `export_config(delivery="auto" |
   "download" | "dialog")` drops the notice or skips the download. The
