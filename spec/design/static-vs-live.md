@@ -75,15 +75,22 @@ The comm-backed widget does not embed the artifact. Its synced state gains one
 requests the module, and the kernel replies with the classic worker source
 (about 24 KB, a JSON string) plus the optimized module as one raw binary
 frame (1,885,379 B on 2026-12-14, against 2.5 MB as base64). Every later widget
-of the same XYG build on that page reuses the cached reply, so the cost is
-about 2 MB per page (per JupyterLab window or Notebook 7 browser tab, verified
-with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8; VS Code notebooks use the
-same anywidget path but are unverified), not per widget, and nothing is added
-to saved notebooks. The kernel serves the module at most once per page (named
-by a random nonce in each request) per 10 s, across all widgets, so a busy
-kernel answering many queued requests from one page still sends it once; the
-other requests get a small throttled reply. A reload or another tab is a new
-page and costs one more transfer. Each
+of the same XYG build on that page reuses the cached reply. A "page" is one
+browser window context (one JavaScript global): a JupyterLab window or a
+Notebook 7 browser tab, verified with JupyterLab 4.5.11 and 4.6.5 and Notebook
+7.5.8. A host that renders each output in its own iframe has one page per
+output and pays one transfer per output; VS Code notebooks use the same
+anywidget path but are unverified. Widget comm messages from the kernel are
+broadcast to every frontend connected to it, so each module transfer (and
+each small throttled reply) reaches all of them. With one connected frontend
+the cost is therefore about 2 MB per page, not per widget, and nothing is
+added to saved notebooks; with F connected frontends every transfer costs
+about 1.9 MB × F, so a reload in one of them costs that again. The kernel
+serves the module at most once per page (named by a random nonce in each
+request) per 10 s, across all widgets, and to at most 8 distinct pages per
+10 s kernel-wide, so a busy kernel answering many queued requests from one
+page still sends it once; the other requests get a small throttled reply. A
+reload or another tab is a new page and costs one more transfer. Each
 widget model then compiles the module in its own Worker (anywidget imports the
 client once per model), which costs compile time and Worker memory per widget
 rather than transfer. Delivery through a shared widget model trait was

@@ -240,8 +240,16 @@ raw bytes, never base64 or JSON numbers. The browser caches the reply on the
 page global, keyed by artifact digest, so every widget model of that XYG build
 on the page shares one transfer.
 
-The kernel serves the module at most once per page nonce per 10 s, across all
-widgets; requests without a usable nonce share one kernel-wide key. Any other
+The nonce names one browser window context (one JavaScript global, where the
+page cache lives); a host that renders each output in its own iframe has one
+nonce, and one transfer, per output. The kernel serves the module at most once
+per page nonce per 10 s, across all widgets, and to at most 8 distinct nonces
+per 10 s kernel-wide; requests without a usable nonce share one kernel-wide
+key. The served time is recorded only after the module send succeeds. Widget
+comm messages are broadcast to every frontend connected to the kernel, so
+each module transfer and each throttled reply reaches all of them: with F
+connected frontends a transfer (including one triggered by a reload) costs
+about 1.9 MB × F. Any other
 request inside that window gets a module-less control reply
 `{"throttled": true, "retry_after": s}` (`retry_after` is a control field,
 not chart data, and is at least 0.001 s). A busy kernel answering N queued

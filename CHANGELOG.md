@@ -37,8 +37,10 @@ its acceptance remains gated by #108.
   (#1123), verified with JupyterLab 4.5.11 and 4.6.5 and Notebook 7.5.8 (VS Code
   is unverified). The kernel sends the checked
   WebAssembly module (about 1.9 MB) once per page over the widget comm as one
-  binary buffer, shared by every widget on that page; it is not stored in
-  widget state or saved notebooks. If the kernel has not answered within
+  binary buffer, shared by every widget on that page (a browser window; a host
+  that isolates each output in its own iframe pays once per output); it is not
+  stored in widget state or saved notebooks. Like every widget message, the
+  transfer reaches every frontend connected to the kernel. If the kernel has not answered within
   15 s (it is busy running cells, or saved widget state was reopened without
   a kernel), the widget emits one recoverable `xy:wasm_ticks_error` with code
   `XYG_WASM_ARTIFACT_PENDING` and keeps asking; ticks appear when the kernel

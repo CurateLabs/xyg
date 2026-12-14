@@ -131,8 +131,10 @@ export time.
 
 HTML exports embed a WebAssembly worker (about 2.5 MB) that computes axis
 ticks as the reader pans and zooms. The notebook widget runs the same worker;
-its kernel sends the module once per page over the widget connection, so
-nothing has to be served and saved notebooks do not grow
+its kernel sends the module (about 1.9 MB) once per browser window over the
+widget connection, so nothing has to be served and saved notebooks do not
+grow. Like every widget message, it reaches each frontend connected to the
+kernel
 ([#1123](https://github.com/CurateLabs/xyg/issues/1123)). See
 [Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/) for
 what works in a standalone file and what needs a live host.
