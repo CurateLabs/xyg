@@ -1578,12 +1578,15 @@ export class ChartView {
     };
   }
 
-  _dispatchChartEvent(name, detail) {
-    if (!this.root || typeof CustomEvent !== "function") return;
-    this.root.dispatchEvent(new CustomEvent(`xy:${name}`, {
+  // Returns false only when a cancelable event was canceled by a listener
+  // (`preventDefault()`); every other dispatch returns true.
+  _dispatchChartEvent(name, detail, opts: { cancelable?: boolean } = {}) {
+    if (!this.root || typeof CustomEvent !== "function") return true;
+    return this.root.dispatchEvent(new CustomEvent(`xy:${name}`, {
       detail,
       bubbles: true,
       composed: true,
+      cancelable: opts.cancelable === true,
     }));
   }
 
@@ -9316,6 +9319,7 @@ export class ChartView {
     if (this._destroyed) return;
     this._filterDashboard?.destroy();
     this._destroyed = true;
+    this._closeExportFallback?.();
     if (this._dataAnim) {
       this._emitAnimationLifecycle?.("end", this._dataAnim.phase, { cancelled: true });
     }
