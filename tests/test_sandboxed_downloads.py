@@ -548,7 +548,12 @@ def test_dialog_note_promises_only_what_the_dialog_offers(browser, tmp_path: Pat
         open_dialog("jpeg", huge, "huge.jpg")
         assert frame.locator("[data-xy-export-preview]").count() == 0
         assert "right-click" not in note.inner_text()
-        assert "no other way to save" in note.inner_text()
+        # It points at menu formats the dialog can copy, never at the host.
+        text = note.inner_text()
+        assert "from the menu, or use the Python exporter" in text
+        assert "SVG or CSV" in text
+        assert "JPEG" not in text
+        assert "viewer" not in text
         # A failed preview removes the image and rewrites the note.
         open_dialog("svg", "new Blob(['<svg'], {type: 'image/svg+xml'})", "broken.svg")
         frame.locator('[data-xy-export-status="preview-failed"]').wait_for(state="visible")

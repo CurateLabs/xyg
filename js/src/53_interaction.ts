@@ -2518,7 +2518,6 @@ Object.assign(ChartView.prototype, {
     const candidates = [
       this.root?.querySelector("[data-xy-modebar-export-trigger]"),
       this.root?.querySelector('[data-xy-slot="canvas"]'),
-      this.root,
     ];
     for (const target of candidates) {
       if (!target || typeof target.focus !== "function") continue;
@@ -2649,8 +2648,21 @@ Object.assign(ChartView.prototype, {
       } else if (hasCopy) {
         note.textContent = `If no file was downloaded, ${copyHint}.`;
       } else {
-        note.textContent = "If no file was downloaded, this viewer offers no other way to save "
-          + "this image.";
+        // Point at menu formats this dialog can copy, never at the host.
+        const menu = Array.isArray(this._exportConfig().formats)
+          ? this._exportConfig().formats
+          : ["png", "svg", "csv"];
+        const copyable = ["svg", "csv"];
+        if (typeof ClipboardItem === "function" && navigator.clipboard?.write) copyable.push("png");
+        const others = menu
+          .filter((name) => name !== format && copyable.includes(name))
+          .map((name) => name.toUpperCase());
+        const list = others.length > 1
+          ? `${others.slice(0, -1).join(", ")} or ${others[others.length - 1]}`
+          : others[0];
+        note.textContent = list
+          ? `If no file was downloaded, export as ${list} from the menu, or use the Python exporter.`
+          : "If no file was downloaded, use the Python exporter instead.";
       }
     };
     describe();
