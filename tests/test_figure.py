@@ -1292,7 +1292,7 @@ def test_figure_html_alias_and_repr_isolate_standalone_export(tmp_path: Path):
     assert target.read_text(encoding="utf-8") == html
     assert html.startswith("<!doctype html>")
     assert repr_html.startswith('<iframe class="xy-notebook-frame"')
-    assert 'sandbox="allow-scripts"' in repr_html
+    assert 'sandbox="allow-scripts allow-downloads"' in repr_html
     assert 'width="900" height="420"' in repr_html
     assert "<style>" not in repr_html
     assert "&lt;style&gt;" in repr_html

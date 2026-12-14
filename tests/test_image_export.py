@@ -341,6 +341,7 @@ def test_export_config_reaches_spec():
             scale=1.0,
             background="#fff",
             quality=75,
+            delivery="dialog",
         ),
     )
     spec, _ = chart.figure().build_payload()
@@ -352,6 +353,7 @@ def test_export_config_reaches_spec():
         "scale": 1.0,
         "background": "#fff",
         "quality": 75,
+        "delivery": "dialog",
     }
 
 
@@ -377,6 +379,10 @@ def test_export_config_empty_formats_and_validation():
         xyg.export_config(filename="../evil")
     with pytest.raises(ValueError, match=r"1\.\.100"):
         xyg.export_config(quality=101)
+    for delivery in ("auto", "download", "dialog"):
+        assert xyg.export_config(delivery=delivery).delivery == delivery
+    with pytest.raises(ValueError, match="delivery must be one of"):
+        xyg.export_config(delivery="clipboard")  # type: ignore[arg-type]
 
 
 def test_export_config_quality_reaches_chromium_webp(monkeypatch):
@@ -422,6 +428,12 @@ def test_export_config_component_is_revalidated_at_compile():
         xyg.ExportConfig(formats=("bmp",)),
     )
     with pytest.raises(ValueError, match="format must be one of"):
+        chart.figure()
+    chart = xyg.chart(
+        xyg.line("x", "y", data={"x": np.arange(4.0), "y": np.arange(4.0)}),
+        xyg.ExportConfig(delivery="share"),  # type: ignore[arg-type]
+    )
+    with pytest.raises(ValueError, match="delivery must be one of"):
         chart.figure()
 
 

@@ -272,14 +272,14 @@ window.addEventListener("message", (event) => {
 
 @requires_inline_wasm
 def test_notebook_html_iframe_paints_rust_ticks(tmp_path: Path) -> None:
-    # display="html" wraps the export in <iframe sandbox="allow-scripts" srcdoc>:
+    # display="html" wraps the export in <iframe sandbox="allow-scripts allow-downloads" srcdoc>:
     # an opaque origin that must still start the inline Blob Worker.
     chromium = find_chromium()
     if chromium is None:
         pytest.skip("Chromium unavailable")
     inner = _line_chart().to_html().replace("</body>", _INNER_REPORT + "</body>", 1)
     frame = export.notebook_iframe(inner, width=560, height=380)
-    assert 'sandbox="allow-scripts"' in frame
+    assert 'sandbox="allow-scripts allow-downloads"' in frame
     page = f"<!doctype html><html><head></head><body>{_OUTER_PROBE}{frame}</body></html>"
     result = run_browser_probe(
         chromium,

@@ -176,6 +176,7 @@ StyleValue: TypeAlias = str | int | float
 CoordinateLike: TypeAlias = Union[Scalar, str, dt.datetime, dt.date, np.datetime64]
 AxisLabelPosition: TypeAlias = str | dict[str, StyleValue]
 AxisTickLabelStrategy: TypeAlias = str
+ExportDelivery: TypeAlias = Literal["auto", "download", "dialog"]
 DefaultDragAction: TypeAlias = Literal[
     "auto", "none", "pan", "zoom", "select", "select-x", "select-y", "select-lasso"
 ]
@@ -347,6 +348,7 @@ class ExportConfig(Component):
     scale: Optional[float] = None
     background: Optional[str] = None
     quality: Optional[int] = None
+    delivery: Optional[ExportDelivery] = None
 
 
 @dataclass
@@ -3466,6 +3468,7 @@ def modebar(
 # Python-side defaults only.
 _EXPORT_CONFIG_FORMATS = ("png", "jpeg", "webp", "svg", "pdf", "csv", "html")
 _EXPORT_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")
+_EXPORT_DELIVERIES = ("auto", "download", "dialog")
 
 
 def export_config(
@@ -3477,6 +3480,7 @@ def export_config(
     scale: Optional[float] = None,
     background: Optional[str] = None,
     quality: Optional[int] = None,
+    delivery: Optional[ExportDelivery] = None,
 ) -> ExportConfig:
     """Describe export defaults as part of the chart (no I/O at build time).
 
@@ -3492,6 +3496,14 @@ def export_config(
         background: Default export background ("auto", a CSS color, or
             "transparent"; JPEG rejects transparent at export time).
         quality: Default JPEG/lossy-WebP quality (1-100).
+        delivery: How the browser modebar hands export bytes to the user,
+            after the cancelable ``xy:export`` DOM event lets a host take
+            them. ``"auto"`` (default) starts a browser download and, when the
+            chart is inside a frame that may withhold downloads, also offers
+            an in-chart save dialog. ``"download"`` only starts the download.
+            ``"dialog"`` skips the download and opens the save dialog (image
+            preview to save manually, clipboard copy for SVG/CSV/PNG) — for
+            viewers known to block downloads, such as chat artifacts.
     """
     validated_formats: Optional[tuple[str, ...]] = None
     if formats is not None:
@@ -3519,6 +3531,10 @@ def export_config(
         isinstance(quality, bool) or not isinstance(quality, int) or not 1 <= quality <= 100
     ):
         raise ValueError(f"export_config quality must be an integer in 1..100, got {quality!r}")
+    if delivery is not None and delivery not in _EXPORT_DELIVERIES:
+        raise ValueError(
+            f"export_config delivery must be one of {_EXPORT_DELIVERIES}, got {delivery!r}"
+        )
     return ExportConfig(
         formats=validated_formats,
         filename=filename,
@@ -3527,6 +3543,7 @@ def export_config(
         scale=None if scale is None else export._positive_finite_float(scale, "export scale"),
         background=None if background is None else _export_background(background),
         quality=quality,
+        delivery=delivery,
     )
 
 
@@ -4229,11 +4246,20 @@ class Chart(Component):
                 scale=node.scale,
                 background=node.background,
                 quality=node.quality,
+                delivery=node.delivery,
             )
             export_options: dict[str, Any] = {}
             if validated.formats is not None:
                 export_options["formats"] = list(validated.formats)
-            for key in ("filename", "width", "height", "scale", "background", "quality"):
+            for key in (
+                "filename",
+                "width",
+                "height",
+                "scale",
+                "background",
+                "quality",
+                "delivery",
+            ):
                 value = getattr(validated, key)
                 if value is not None:
                     export_options[key] = value

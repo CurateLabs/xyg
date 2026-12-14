@@ -578,6 +578,13 @@ def notebook_iframe(doc: str, *, width: object, height: object) -> str:
     apply the standalone document's global selectors to the notebook itself.
     ``srcdoc`` gives the export a real document boundary while preserving the
     self-contained, offline display path.
+
+    The sandbox keeps the export in an opaque origin but grants
+    ``allow-downloads`` so the modebar's user-initiated downloads reach the
+    notebook's browser, and ``allow="clipboard-write"`` so the in-chart save
+    dialog can copy SVG/CSV/PNG where the frontend permits it (api/export.md
+    §1.1). A notebook frontend that withholds either still wins; the chart then
+    offers its save dialog.
     """
     width_css, fixed_width = _notebook_dimension(width, 900)
     height_css, _ = _notebook_dimension(height, 420)
@@ -586,7 +593,8 @@ def notebook_iframe(doc: str, *, width: object, height: object) -> str:
     source = _html.escape(doc, quote=True)
     width_style = f"width:100%;max-width:{width_css}" if fixed_width else f"width:{width_css}"
     return (
-        '<iframe class="xy-notebook-frame" sandbox="allow-scripts" '
+        '<iframe class="xy-notebook-frame" sandbox="allow-scripts allow-downloads" '
+        'allow="clipboard-write" '
         f'width="{width_attr}" height="{height_attr}" '
         f'style="display:block;{width_style};height:{height_css};margin-left:8px;'
         'border:0;background:transparent" '
