@@ -140,9 +140,12 @@ function aggregate(message: any) {
 }
 // Tick-only lane (#1123): the same atomic XYTK -> XYTO resolver as the hosted
 // module worker, so a self-contained document paints Rust-owned ticks without
-// a sibling asset. Ticks share the staging arena with a resumable aggregate,
-// so a tick waits while an aggregate is between checkpoints.
-const MAX_RETAINED_TICK_REQUESTS = 8;
+// a sibling asset. The page lends one tick worker to every chart (a facet grid
+// mounts each panel's first request in one burst), and each attachment keeps at
+// most one request in flight, so admission is bounded per chart rather than by
+// the module worker's per-chart count of 8. A tick would wait if an aggregate
+// held the staging arena between checkpoints; density uses its own workers.
+const MAX_RETAINED_TICK_REQUESTS = 1024;
 const tickQueue: any[] = [];
 let activeTick: { requestId: number; sequence: number; timer: number } | null = null;
 let tickSequenceWatermark = 0;

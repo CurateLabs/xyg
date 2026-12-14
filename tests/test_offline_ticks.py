@@ -97,14 +97,14 @@ def _line_chart():
     return xyg.line_chart(xyg.line(x, np.sin(x / 20.0) * 50.0), width=520, height=340)
 
 
-def _facet_chart():
+def _facet_chart(panels: int = 4):
     rng = np.random.default_rng(3)
     data = {
-        "x": np.tile(np.arange(50.0), 4),
-        "y": rng.normal(size=200),
-        "g": np.repeat(np.array(list("abcd")), 50),
+        "x": np.tile(np.arange(50.0), panels),
+        "y": rng.normal(size=50 * panels),
+        "g": np.repeat(np.array([f"p{i:02d}" for i in range(panels)]), 50),
     }
-    return xyg.facet_chart(xyg.scatter("x", "y"), by="g", data=data, cols=2)
+    return xyg.facet_chart(xyg.scatter("x", "y"), by="g", data=data, cols=4)
 
 
 def _with_observer(document: str, probe: str) -> str:
@@ -160,17 +160,86 @@ def test_default_export_paints_rust_ticks_without_sidecars_and_follows_zoom(tmp_
 
 
 @requires_inline_wasm
-def test_facet_export_paints_rust_ticks_on_every_panel(tmp_path: Path) -> None:
+@pytest.mark.parametrize("panels", [4, 12])
+def test_facet_export_paints_rust_ticks_on_every_panel(tmp_path: Path, panels: int) -> None:
+    # Twelve panels exceed the module worker's per-Worker queue bound of 8; the
+    # shared inline tick Worker must still admit every panel's first request.
     chromium = find_chromium()
     if chromium is None:
         pytest.skip("Chromium unavailable")
     result = run_browser_probe(
         chromium,
-        _with_observer(_facet_chart().to_html(), _PROBE % 4),
+        _with_observer(_facet_chart(panels).to_html(), _PROBE % panels),
         tmp_path / "offline_facet_ticks.html",
         "data-xy-offline-ticks",
         label="offline facet tick probe",
         hosted=True,
     )
-    assert result["events"] == ["ticks_ready"] * 4
-    assert result["states"] == ["rust-wasm"] * 4
+    assert result["events"] == ["ticks_ready"] * panels
+    assert result["states"] == ["rust-wasm"] * panels
+
+
+# Counts Workers and object URLs the page creates, before the client loads.
+_WORKER_LEDGER = """<script>
+window.__xygWorkers = [];
+window.__xygUrls = new Set();
+const NativeWorker = window.Worker;
+window.Worker = class extends NativeWorker {
+  constructor(...args) {
+    super(...args);
+    this.ledger = { terminated: false };
+    window.__xygWorkers.push(this.ledger);
+  }
+  terminate() { this.ledger.terminated = true; return super.terminate(); }
+};
+const createUrl = URL.createObjectURL.bind(URL), revokeUrl = URL.revokeObjectURL.bind(URL);
+URL.createObjectURL = (blob) => { const url = createUrl(blob); window.__xygUrls.add(url); return url; };
+URL.revokeObjectURL = (url) => { window.__xygUrls.delete(url); return revokeUrl(url); };
+</script>
+"""
+
+_LIFECYCLE_PROBE = """<script>
+(async () => {
+  try {
+    const deadline = Date.now() + 6000;
+    while (!window.__xygTickEvents.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const live = () => window.__xygWorkers.filter((worker) => !worker.terminated).length;
+    const before = { workers: window.__xygWorkers.length, live: live() };
+    window.__xygOfflineView.destroy();
+    for (let i = 0; i < 20 && live(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    document.body.setAttribute("data-xy-offline-ticks", JSON.stringify({
+      events: window.__xygTickEvents, before, live: live(), urls: window.__xygUrls.size,
+    }));
+  } catch (err) {
+    document.body.setAttribute("data-xy-offline-ticks-error", String((err && err.stack) || err));
+  }
+})();
+</script>
+"""
+
+
+@requires_inline_wasm
+def test_shared_tick_worker_is_released_when_the_last_chart_is_destroyed(
+    tmp_path: Path,
+) -> None:
+    chromium = find_chromium()
+    if chromium is None:
+        pytest.skip("Chromium unavailable")
+    document = _line_chart().to_html()
+    call = next(call for call in RENDER_CALLS if call in document)
+    document = document.replace(call, "window.__xygOfflineView = " + call, 1)
+    document = document.replace("</head>", _WORKER_LEDGER + "</head>", 1)
+    result = run_browser_probe(
+        chromium,
+        _with_observer(document, _LIFECYCLE_PROBE),
+        tmp_path / "offline_tick_lifecycle.html",
+        "data-xy-offline-ticks",
+        label="offline tick lifecycle probe",
+        hosted=True,
+    )
+    assert result["events"] == ["ticks_ready"]
+    assert result["before"] == {"workers": 1, "live": 1}
+    assert result["live"] == 0
+    assert result["urls"] == 0

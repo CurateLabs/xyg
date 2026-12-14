@@ -50,7 +50,7 @@ decimated or sampled subset. **No** means the feature needs a live host.
 ## Size of a Static Page
 
 The file carries the render client (about 0.85 MB), a 2.5 MB WebAssembly
-worker that computes axis ticks and re-bins density samples, and the data as
+module that computes axis ticks and re-bins density samples, and the data as
 base64, which adds a third to the binary size. Density pages embed a bounded
 sample rather than every row. As a guide, a 500-point line chart is about
 3.4 MB, a 200,000-point scatter about 5.5 MB, and a 2-million-point density

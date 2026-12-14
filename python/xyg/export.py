@@ -111,8 +111,9 @@ _STANDALONE_CSP = (
     # is reachable, so a standalone file stays self-contained offline.
     "font-src data:; "
     "connect-src 'none'; "
-    # blob: only — the density re-bin worker boots from a Blob URL of its own
-    # bundled source; no external worker script can ever load.
+    # blob: only — the inline Rust/WASM tick and density re-bin workers boot
+    # from Blob URLs of their own bundled source; no external worker script
+    # can ever load.
     "worker-src blob:; "
     "object-src 'none'; "
     "base-uri 'none'; "

@@ -202,11 +202,14 @@ Self-contained documents resolve ticks through their embedded artifact
 instead (#1123). When `spec.wasm_ticks` is absent, a kernel-less
 `renderStandalone` mount whose document carries the generated
 `xyg-wasm-inline.js` (`globalThis.__xygInlineWasm`) attaches `attachWasmTicks`
-to the same checked classic Worker used for inline density, which gains the
-`ticks.resolve`/`ticks.cancel` lane with the module worker's `XYTK`/`XYTO`
-validation, sequencing, and queue bounds. One page-lifetime inline Worker is
-borrowed by every chart in the document, so a facet grid compiles the module
-once. `to_html()` embeds the artifact whenever `wasm_ticks` is not hosted, and
+to a Worker started from the same checked classic-Worker artifact used for
+inline density (a separate instance from the density Workers). That artifact
+gains the `ticks.resolve`/`ticks.cancel` lane with the module worker's
+`XYTK`/`XYTO` validation and sequencing; its queue bound is sized for one
+in-flight request per chart rather than 8 per Worker. One inline tick Worker is
+shared by every chart in the document, so a facet grid compiles the module
+once: each attachment borrows a counted share, the last release disposes it,
+and a Worker that fails initialization is disposed and not reused. `to_html()` embeds the artifact whenever `wasm_ticks` is not hosted, and
 `FacetGrid.to_html()` always embeds it; the notebook `display="html"` srcdoc
 iframe inherits this. A document without the artifact (a source checkout with
 no wasm32 build) or a host CSP without `wasm-unsafe-eval` keeps failing closed.

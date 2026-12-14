@@ -15,7 +15,9 @@ const cases = [];
 try {
   for (const scenario of [
     { name: "missing-inline-module", code: "XYG_WASM_UNAVAILABLE", workers: 0 },
-    { name: "invalid-inline-module", code: "XYG_WASM_INIT_FAILED", workers: 1 },
+    // Two Workers: the density re-bin Worker and the page's shared inline tick
+    // Worker (#1123). Both fail initialization and must terminate.
+    { name: "invalid-inline-module", code: "XYG_WASM_INIT_FAILED", workers: 2 },
   ]) {
     const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
     const page = await context.newPage();

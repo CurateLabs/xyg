@@ -96,12 +96,18 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
       view._publishTickFailure?.();
       return;
     }
-    // One page-lifetime worker serves every chart in the document (a facet
-    // grid mounts one view per panel); each view borrows it.
-    provisionTicks(view, () => {
-      sharedInlineTickWorker ??= createXygWasmWorker({ inline });
-      return sharedInlineTickWorker;
-    }, fail, observer, "borrow");
+    // One worker serves every chart in the document (a facet grid mounts one
+    // view per panel). Each attachment borrows a counted share; the last
+    // release, or a failed initialization, disposes it.
+    let worker: XygWasmWorker;
+    try {
+      worker = acquireInlineTickWorker(inline);
+    } catch (cause) {
+      const code = cause instanceof XygWasmError ? cause.code : "XYG_WASM_UNAVAILABLE";
+      fail(code, cause instanceof Error ? cause.message : "inline tick worker could not start");
+      return;
+    }
+    provisionTicks(view, () => worker, fail, observer, "borrow", () => releaseInlineTickWorker(worker));
     return;
   }
   const workerUrl = assets.workerUrl ?? assets.worker_url;
@@ -118,7 +124,30 @@ function attachHostWasmTicks(view: ChartView & { _dispatchChartEvent?: Function 
   provisionTicks(view, () => createXygWasmWorker({ workerUrl, wasm }), fail, observer);
 }
 
-let sharedInlineTickWorker: XygWasmWorker | null = null;
+let sharedInlineTick: { worker: XygWasmWorker; users: number } | null = null;
+
+function acquireInlineTickWorker(inline: XygInlineWasmWorkerOptions["inline"]): XygWasmWorker {
+  if (!sharedInlineTick) {
+    const worker = createXygWasmWorker({ inline });
+    const entry = { worker, users: 0 };
+    sharedInlineTick = entry;
+    // A worker that cannot initialize is never reused: later mounts start a
+    // fresh one instead of inheriting a terminal failure.
+    worker.ready.catch(() => {
+      if (sharedInlineTick === entry) sharedInlineTick = null;
+      void worker.dispose();
+    });
+  }
+  sharedInlineTick.users++;
+  return sharedInlineTick.worker;
+}
+
+function releaseInlineTickWorker(worker: XygWasmWorker) {
+  if (sharedInlineTick?.worker !== worker) return;
+  if (--sharedInlineTick.users > 0) return;
+  sharedInlineTick = null;
+  void worker.dispose();
+}
 
 function provisionTicks(
   view: ChartView,
@@ -126,10 +155,11 @@ function provisionTicks(
   fail: (code: string, message: string, diagnostics?: unknown) => void,
   observer: ((event: object) => void) | undefined,
   workerOwnership: "own" | "borrow" = "own",
+  onDispose?: () => void,
 ) {
   try {
     const worker = createWorker();
-    void attachWasmTicks(view, { worker, workerOwnership }).then((handle) => {
+    void attachWasmTicks(view, { worker, workerOwnership, onDispose }).then((handle) => {
       (globalThis as { __xygWasmTicks?: unknown }).__xygWasmTicks = handle;
       if (typeof observer === "function") observer({ phase: "ticks_ready", diagnostics: handle.diagnostics() });
     }).catch((cause) => {

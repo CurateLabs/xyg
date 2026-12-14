@@ -424,6 +424,9 @@ export interface XygWasmTicksOptions {
   worker: XygWasmWorker;
   /** Borrow by default; only a dedicated Worker should be owned here. */
   workerOwnership?: "borrow" | "own";
+  /** @internal Called once when the attachment is disposed or fails to attach,
+   * so a host that lends one Worker to several views can release its share. */
+  onDispose?: () => void;
 }
 
 export interface XygWasmTicksDiagnostics {
@@ -492,6 +495,7 @@ export class XygWasmTicksHandle {
     private readonly view: ChartView & any,
     private readonly worker: XygWasmWorker,
     private readonly ownWorker: boolean,
+    private readonly onDispose: (() => void) | null = null,
   ) {}
 
   private minorSlot(axisId: string): TickSlotId {
@@ -1077,6 +1081,7 @@ export class XygWasmTicksHandle {
     this.cancelActive();
     if (this.view._wasmTicks === this) this.view._wasmTicks = null;
     if (this.ownWorker) await this.worker.dispose();
+    this.onDispose?.();
   }
 
   destroy() {
@@ -1112,6 +1117,7 @@ export async function attachWasmTicks(
     view,
     options.worker,
     options.workerOwnership === "own",
+    typeof options.onDispose === "function" ? options.onDispose : null,
   );
   try {
     await handle.initialize();
