@@ -19,7 +19,7 @@ import stat
 from array import array
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, BinaryIO, Optional
 
 import numpy as np
@@ -50,28 +50,63 @@ class DataFile:
     size: int
 
 
+def refuse_special_path(text: str, *, windows: bool) -> None:
+    """Refuse paths that could reach the network or a device before any I/O.
+
+    On Windows, merely resolving ``\\\\host\\share\\x.csv`` contacts the host
+    (and can leak NTLM credentials), so UNC and ``\\\\?\\`` / ``\\\\.\\``
+    device paths, drive-relative paths (``C:data.csv``), and root-relative
+    paths (``\\data.csv``) are refused from the text alone. A leading double
+    slash is refused everywhere.
+    """
+    if text.startswith(("\\\\", "//")):
+        raise DataError("network and device paths are not allowed")
+    if windows:
+        pure = PureWindowsPath(text)
+        if pure.drive.startswith(("\\\\", "//")):
+            raise DataError("network and device paths are not allowed")
+        if pure.drive and not pure.root:
+            raise DataError("drive-relative paths are not allowed; use an absolute path")
+        if pure.root and not pure.drive:
+            raise DataError("root-relative paths are not allowed; use an absolute path")
+
+
+def _containing_root(path: Path, roots: Sequence[Path]) -> Optional[Path]:
+    """The most specific (longest) root containing ``path``."""
+    inside = [root for root in roots if path.is_relative_to(root)]
+    return max(inside, key=lambda root: len(root.parts)) if inside else None
+
+
 def resolve_data_path(raw: object, config: ServerConfig) -> DataFile:
     """Check a model-supplied path against the root, hidden-name, type, and size policy."""
     if not isinstance(raw, str) or not raw.strip():
         raise DataError("path must be a non-empty string")
     if len(raw) > _MAX_PATH_CHARS or "\x00" in raw:
         raise DataError("path is not a valid file path")
-    candidate = Path(raw.strip()).expanduser()
+    text = raw.strip()
+    refuse_special_path(text, windows=os.name == "nt")
+    candidate = Path(text).expanduser()
     if not candidate.is_absolute():
         candidate = config.roots[0] / candidate
+    allowed = ", ".join(str(r) for r in config.roots)
+    outside = DataError(
+        f"{raw} is outside the allowed data roots ({allowed}); "
+        "start the server with --root to allow another directory"
+    )
+    # Lexical containment first: nothing outside a root is ever resolved, so
+    # resolving cannot touch a foreign host or probe for existence.
+    lexical = Path(os.path.normpath(candidate))
+    if _containing_root(lexical, config.root_spellings or config.roots) is None:
+        raise outside
     try:
         # Non-strict: follows existing symlinks but never fails on a missing
-        # file, so containment is decided before existence is revealed.
+        # file, so containment is re-decided before existence is revealed.
         resolved = candidate.resolve(strict=False)
     except (OSError, RuntimeError) as exc:
         raise DataError(f"cannot resolve path: {raw}") from exc
-    root = next((r for r in config.roots if resolved.is_relative_to(r)), None)
+    root = _containing_root(resolved, config.roots)
     if root is None:
-        allowed = ", ".join(str(r) for r in config.roots)
-        raise DataError(
-            f"{raw} is outside the allowed data roots ({allowed}); "
-            "start the server with --root to allow another directory"
-        )
+        raise outside
     if not config.allow_hidden and any(
         part.startswith(".") for part in resolved.relative_to(root).parts
     ):
@@ -245,7 +280,11 @@ def _load_csv(
             for position, builder in positions:
                 builder.add_text(record[position] if position < width else "")
     except (csv.Error, UnicodeDecodeError) as exc:
-        raise DataError(f"{name} line {reader.line_num}: {exc}") from exc
+        # Parser messages can quote file contents; report only the kind.
+        raise DataError(
+            f"{name} line {reader.line_num} is not valid delimited UTF-8 text "
+            f"({type(exc).__name__})"
+        ) from exc
     finally:
         text.detach()
     return {
@@ -314,7 +353,7 @@ def _load_arrow(
     except DataError:
         raise
     except (OSError, pa.ArrowException) as exc:
-        raise DataError(f"{name} is not a readable {suffix} file: {exc}") from exc
+        raise DataError(f"{name} is not a readable {suffix} file ({type(exc).__name__})") from exc
     out: Table = {}
     for column_name in wanted:
         column = table.column(column_name)

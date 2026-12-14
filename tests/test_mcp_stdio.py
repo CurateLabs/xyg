@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from mcp import Client, StdioServerParameters  # noqa: E402
 from mcp.client import advertise  # noqa: E402
 from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID  # noqa: E402
 
+import xyg  # noqa: E402
 from xyg.mcp._view import VIEW_META_KEY, VIEW_URI  # noqa: E402
 
 
@@ -25,9 +27,19 @@ def test_stdio_round_trip(tmp_path: Path) -> None:
     (root / "series.csv").write_text(
         "t,value\n" + "".join(f"{i},{(i * 7) % 13}\n" for i in range(200)), encoding="utf-8"
     )
+    # The SDK passes only a small default environment to the subprocess; give
+    # it this interpreter's environment and the source tree explicitly so the
+    # server imports the same `xyg` (and native core) under test.
+    source = str(Path(xyg.__file__).resolve().parents[1])
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(p for p in (source, os.environ.get("PYTHONPATH", "")) if p),
+    }
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "xyg._cli", "mcp", "--root", str(root), "--output-dir", str(tmp_path / "out")],
+        env=env,
+        cwd=str(tmp_path),
     )
 
     async def go() -> dict[str, Any]:

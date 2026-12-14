@@ -187,15 +187,23 @@ for the same `chartId` is ignored; a new one replaces the chart.
   recorded as `installedCli` in the release inventory). `xyg.mcp` is not
   exported from `xyg`; its contract is this protocol, not a Python API.
 - Options (no environment variables): `--root DIR` is **required**
-  (repeatable); there is no implicit home-directory or filesystem-root default,
-  and a filesystem root (`/`, a drive) is refused. `--allow-hidden` (off),
+  (repeatable) and must be absolute (`~` is expanded); there is no implicit
+  home-directory or filesystem-root default, and a filesystem root (`/`, a
+  drive) or a network/device path is refused. `--allow-hidden` (off),
   `--output-dir DIR` (default `~/.cache/xyg/mcp`), `--keep-html N` (default
   50), `--max-file-mb` (default 256), `--inline-budget` (default 120,000;
   4,096–64 MiB). stdout is the MCP stream; diagnostics go to stderr.
-- Path policy (`_data.resolve_data_path`, `open_data_file`): relative paths
-  resolve against the first root. The path is resolved without requiring it to
-  exist (existing symlinks followed), and containment in a root is decided
-  first, so the server reveals nothing about paths outside the roots. A name
+- Path policy (`_data.resolve_data_path`, `open_data_file`): before any file
+  system call, the text is refused if it is a network or device path (leading
+  `\\` or `//`; on Windows also UNC, `\\?\` and `\\.\` forms), or on Windows
+  a drive-relative (`C:data.csv`) or root-relative (`\data.csv`) path, because
+  resolving a UNC path on Windows contacts the host. Relative paths join the
+  first root, and a lexical check on the normalized absolute text must place
+  the path inside a root (as given or as resolved) before it is resolved. The
+  path is then resolved without requiring it to exist (existing symlinks
+  followed) and containment re-checked against the resolved roots, choosing
+  the most specific (longest) root, so the server reveals nothing about paths
+  outside the roots and a symlinked folder or file cannot lead out of them. A name
   below the root that starts with `.` (a hidden file or folder, such as
   `.ssh` or `.env.csv`) is refused unless `--allow-hidden`; a root may itself
   sit under a hidden folder. Then the suffix must be `.csv`, `.tsv`,
@@ -204,8 +212,9 @@ for the same `chartId` is ignored; a new one replaces the chart.
   is opened once with `O_NOFOLLOW` and its `st_dev`/`st_ino`/size compared with
   the checked values; a swap between check and open is refused. (A rename of
   an intermediate directory between resolution and open is not detected.)
-  Errors name the rule and never echo file contents; a missing-column error
-  lists at most 30 header names.
+  Errors name the rule and never echo file contents: CSV and Arrow parser
+  failures report only the line number and exception type, and a
+  missing-column error lists at most 30 header names.
 - Reading: only referenced columns are kept, streamed row by row. CSV/TSV use
   the standard library (UTF-8, header row). Each column is held as packed
   float64 (8 bytes per row) while every cell parses (`""`, `NA`, `NaN`,
@@ -225,10 +234,14 @@ for the same `chartId` is ignored; a new one replaces the chart.
   exhaustion while building returns a clean error.
 - Tool annotations: the chart tools write the saved HTML file, so they are
   `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`,
-  `openWorldHint: false`; the chunk tool is read-only. Saved files are named
-  `xyg-<stem>-<kinds>-<id8>.html` (about 3.4 MB or more each); after each save
-  the server deletes the oldest files of exactly that name pattern beyond
-  `--keep-html`, never other files in the folder.
+  `openWorldHint: false`; the chunk tool is read-only. Saved files go to
+  `<output-dir>/charts/`, created by the server with mode `0o700` (as is the
+  output folder) together with a `.xyg-mcp-charts` marker file. They are named
+  `xyg-<stem>-<kinds>-<id8>.html` with an ASCII-only stem (about 3.4 MB or more
+  each). After each save the server deletes the oldest regular files of exactly
+  that name pattern beyond `--keep-html`, and only inside a `charts/` folder
+  that carries the marker; it never follows symlinks and never touches other
+  files, including files of that shape elsewhere in `--output-dir`.
 
 ## 6. Tools
 
@@ -240,7 +253,7 @@ for the same `chartId` is ignored; a new one replaces the chart.
 | `kind` | `scatter` \| `line` \| `area` \| `bar` \| `histogram` \| `density`, required | |
 | `x` | string, required | column; histogram values |
 | `y` | string | required except histogram |
-| `color` | string | column name if the file has it, else a CSS color (`#hex`, name, `rgb()/hsl()`); scatter maps numeric columns to a colormap and strings to categories; line/area split into at most 24 series |
+| `color` | string | column name if the file has it, else a CSS color (`#hex`, name, `rgb()/hsl()`); scatter maps numeric columns to a colormap and strings to categories; line/area split into at most 24 series, with missing values (NaN, NaT, empty) as one `(missing)` series |
 | `title`, `x_label`, `y_label` | string ≤ 200 chars | axis labels default to the column names |
 | `bins` | integer 1–1000 | histogram only |
 

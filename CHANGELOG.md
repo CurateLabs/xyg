@@ -25,7 +25,8 @@ its acceptance remains gated by #108.
   base64 typed buffers), a native PNG preview when it fits a 120,000-character
   budget, and a saved standalone HTML file. `--root` is required: paths must
   resolve inside the named folders, and hidden files are refused unless
-  `--allow-hidden`. Saved charts beyond `--keep-html` (default 50) are pruned.
+  `--allow-hidden`. Saved charts go to a private `charts` subfolder of the output folder, and only that
+  server-marked subfolder is pruned to `--keep-html` (default 50) charts.
   Tool results, including column names and a preview image, go to the chat
   app and may reach its model provider. Rendering inside Claude Desktop and ChatGPT Desktop is not
   yet verified; see `spec/design/mcp-server.md` and

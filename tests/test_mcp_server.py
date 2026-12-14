@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +145,12 @@ def test_chart_file_returns_inline_view_preview_and_saved_html(
     # §29: data travels as base64 typed buffers, never as JSON number arrays.
     assert not any(isinstance(v, list) and len(v) > 16 for v in record["spec"].values())
     saved = Path(result.structured_content["html_path"])
-    assert saved.parent == (tmp_path / "out").resolve() and saved.stat().st_size > 100_000
+    assert (
+        saved.parent == (tmp_path / "out" / "charts").resolve() and saved.stat().st_size > 100_000
+    )
+    if os.name == "posix":
+        assert saved.parent.stat().st_mode & 0o777 == 0o700
+        assert saved.parent.parent.stat().st_mode & 0o777 == 0o700
     assert "renderStandalone" in saved.read_text(encoding="utf-8")
     assert len(json.dumps(result.model_dump(by_alias=True, mode="json"))) < 120_000
 
@@ -417,27 +423,153 @@ def test_long_text_cells_and_mixed_columns_stay_compact(data_root: Path, tmp_pat
         _data.column_array([10**400])
 
 
-def test_saved_html_is_pruned_to_keep_html(data_root: Path, tmp_path: Path) -> None:
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "mine.html").write_text("user file")
-    config = _config(data_root, tmp_path, keep_html=2)
-
+def _bar_calls(config: ServerConfig, path: str, n: int) -> list[Any]:
     async def go() -> list[Any]:
         async with Client(create_server(config), extensions=[APPS]) as client:
             return [
                 await client.call_tool(
-                    "chart_file", {"path": "sales.csv", "kind": "bar", "x": "region", "y": "total"}
+                    "chart_file", {"path": path, "kind": "bar", "x": "region", "y": "total"}
                 )
-                for _ in range(4)
+                for _ in range(n)
             ]
 
-    results = asyncio.run(go())
+    return asyncio.run(go())
+
+
+def test_saved_html_is_pruned_to_keep_html(data_root: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    # Files the server did not create are never pruned, even if they look like
+    # saved charts: pruning is confined to its own marked charts/ folder.
+    (out / "mine.html").write_text("user file")
+    (out / "xyg-report-bar-0123abcd.html").write_text("user file")
+    charts = out / "charts"
+    charts.mkdir()
+    (charts / ".xyg-mcp-charts").write_text("owned")
+    outside = tmp_path / "keep-me.html"
+    outside.write_text("link target")
+    (charts / "xyg-link-bar-deadbeef.html").symlink_to(outside)
+    config = _config(data_root, tmp_path, keep_html=2)
+    results = _bar_calls(config, "sales.csv", 4)
     assert all(not r.is_error for r in results)
-    saved = sorted(p.name for p in out.glob("xyg-*.html"))
+    saved = sorted(p.name for p in charts.glob("xyg-sales-*.html"))
     assert len(saved) == 2
     assert Path(results[-1].structured_content["html_path"]).name in saved
     assert (out / "mine.html").read_text() == "user file"
+    assert (out / "xyg-report-bar-0123abcd.html").read_text() == "user file"
+    assert (
+        charts / "xyg-link-bar-deadbeef.html"
+    ).is_symlink() and outside.read_text() == "link target"
+
+
+def test_unmarked_charts_folder_is_never_pruned(data_root: Path, tmp_path: Path) -> None:
+    charts = tmp_path / "out" / "charts"
+    charts.mkdir(parents=True)
+    (charts / "xyg-old-bar-0123abcd.html").write_text("user file")
+    results = _bar_calls(_config(data_root, tmp_path, keep_html=1), "sales.csv", 2)
+    assert all(not r.is_error for r in results)
+    assert (charts / "xyg-old-bar-0123abcd.html").read_text() == "user file"
+    assert len(list(charts.glob("xyg-sales-*.html"))) == 2
+
+
+def test_non_ascii_file_names_are_saved_with_ascii_names_and_pruned(
+    data_root: Path, tmp_path: Path
+) -> None:
+    _write_csv(data_root / "données_ventes.csv", ["region", "total"], [["nord", 3], ["sud", 5]])
+    results = _bar_calls(_config(data_root, tmp_path, keep_html=1), "données_ventes.csv", 3)
+    assert all(not r.is_error for r in results)
+    names = [p.name for p in (tmp_path / "out" / "charts").glob("xyg-*.html")]
+    assert len(names) == 1 and names[0].isascii() and names[0].startswith("xyg-donn_es_ventes-bar-")
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("\\\\attacker\\share\\x.csv", "network"),
+        ("//attacker/share/x.csv", "network"),
+        ("\\\\?\\C:\\data\\x.csv", "network"),
+        ("\\\\.\\PhysicalDrive0", "network"),
+        ("C:data.csv", "drive-relative"),
+        ("\\data\\x.csv", "root-relative"),
+    ],
+)
+def test_windows_network_and_relative_forms_are_refused_before_io(text: str, message: str) -> None:
+    from xyg.mcp import _data
+
+    with pytest.raises(_data.DataError, match=message):
+        _data.refuse_special_path(text, windows=True)
+
+
+def test_windows_absolute_and_relative_paths_pass_the_text_check() -> None:
+    from xyg.mcp import _data
+
+    for text in ("C:\\data\\x.csv", "data\\x.csv", "x.csv"):
+        _data.refuse_special_path(text, windows=True)
+    _data.refuse_special_path("/home/me/data/x.csv", windows=False)
+
+
+def test_symlinked_folders_and_links_to_hidden_files(data_root: Path, tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    _write_csv(elsewhere / "a.csv", ["x", "y"], [[1, 2], [2, 3]])
+    (data_root / "via").symlink_to(elsewhere, target_is_directory=True)
+    inner = data_root / "inner"
+    inner.mkdir()
+    _write_csv(inner / "b.csv", ["x", "y"], [[1, 2], [2, 3]])
+    (data_root / "alias").symlink_to(inner, target_is_directory=True)
+    _write_csv(data_root / ".hidden.csv", ["x", "y"], [[1, 2], [2, 3]])
+    (data_root / "visible.csv").symlink_to(data_root / ".hidden.csv")
+    config = _config(data_root, tmp_path)
+    args = {"kind": "line", "x": "x", "y": "y"}
+    escaped = _call(config, "chart_file", {"path": "via/a.csv", **args})
+    assert escaped.is_error and "outside the allowed data roots" in _text(escaped)
+    assert not _call(config, "chart_file", {"path": "alias/b.csv", **args}).is_error
+    hidden = _call(config, "chart_file", {"path": "visible.csv", **args})
+    assert hidden.is_error and "--allow-hidden" in _text(hidden)
+
+
+def test_nested_roots_use_the_most_specific_root(data_root: Path, tmp_path: Path) -> None:
+    from xyg.mcp import _data
+
+    nested = data_root / ".inner"
+    nested.mkdir()
+    _write_csv(nested / "c.csv", ["x", "y"], [[1, 2]])
+    config = ServerConfig.from_options(roots=[data_root, nested], output_dir=tmp_path / "out")
+    # Hidden-name rules apply below the most specific root, here `.inner`.
+    assert (
+        _data.resolve_data_path(str(nested / "c.csv"), config).path == (nested / "c.csv").resolve()
+    )
+
+
+def test_roots_must_be_absolute(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="absolute"):
+        ServerConfig.from_options(roots=["relative/data"])
+
+
+def test_parser_errors_do_not_echo_file_contents(data_root: Path, tmp_path: Path) -> None:
+    (data_root / "bad.csv").write_bytes(b"x,y\n1,2\nSECRET-TOKEN-123,\xff\xfe\n")
+    (data_root / "bad.parquet").write_bytes(b"SECRET-TOKEN-123 not parquet")
+    config = _config(data_root, tmp_path)
+    for name in ("bad.csv", "bad.parquet"):
+        result = _call(config, "chart_file", {"path": name, "kind": "line", "x": "x", "y": "y"})
+        assert result.is_error, name
+        assert "SECRET" not in _text(result), _text(result)
+
+
+def test_missing_line_groups_collapse_to_one_series(data_root: Path, tmp_path: Path) -> None:
+    result = _call(
+        _config(data_root, tmp_path),
+        "chart_spec",
+        {
+            "data": {
+                "columns": {"t": [1, 2, 3, 4, 5], "v": [1, 2, 3, 4, 5], "g": [1, None, 2, None, 1]}
+            },
+            "marks": [{"type": "line", "x": "t", "y": "v", "color": "g"}],
+        },
+    )
+    assert not result.is_error, _text(result)
+    names = [trace.get("name") for trace in _view(result)["spec"]["traces"]]
+    assert names == ["1", "2", "(missing)"]
 
 
 def test_column_errors_are_actionable(data_root: Path, tmp_path: Path) -> None:

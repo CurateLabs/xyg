@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +41,9 @@ class ServerConfig:
 
     roots: tuple[Path, ...]
     output_dir: Path
+    # Absolute, normalized roots as given and as resolved, for the lexical
+    # containment check that runs before a model path is ever resolved.
+    root_spellings: tuple[Path, ...] = ()
     max_file_bytes: int = int(DEFAULT_MAX_FILE_MB * 2**20)
     inline_budget: int = DEFAULT_INLINE_BUDGET
     max_inline_values: int = MAX_INLINE_VALUES
@@ -67,8 +71,14 @@ class ServerConfig:
         if not roots:
             raise ValueError("--root is required: name the data folder(s) the chart tools may read")
         resolved: list[Path] = []
+        given: list[Path] = []
         for raw in roots:
             root = Path(raw).expanduser()
+            if not root.is_absolute():
+                raise ValueError(f"data root {str(raw)!r} must be an absolute path")
+            if str(raw).startswith(("\\\\", "//")) or root.drive.startswith("\\\\"):
+                raise ValueError(f"data root {str(raw)!r} is a network or device path")
+            spelled = Path(os.path.normpath(root))
             try:
                 root = root.resolve(strict=True)
             except (OSError, RuntimeError) as exc:
@@ -81,6 +91,11 @@ class ServerConfig:
                 )
             if root not in resolved:
                 resolved.append(root)
+            # Both spellings: the lexical pre-check (before any resolve) must
+            # accept paths written through a symlinked root such as /tmp.
+            for spelling in (spelled, root):
+                if spelling not in given:
+                    given.append(spelling)
         out = Path(output_dir).expanduser() if output_dir is not None else _default_output_dir()
         size_mb = DEFAULT_MAX_FILE_MB if max_file_mb is None else float(max_file_mb)
         if not math.isfinite(size_mb) or size_mb <= 0:
@@ -95,6 +110,7 @@ class ServerConfig:
             raise ValueError("--keep-html must be at least 1")
         return cls(
             roots=tuple(resolved),
+            root_spellings=tuple(given),
             output_dir=out.resolve(),
             max_file_bytes=int(size_mb * 2**20),
             inline_budget=budget,

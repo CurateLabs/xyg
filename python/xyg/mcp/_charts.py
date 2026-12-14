@@ -181,16 +181,27 @@ def _mark_components(mark: MarkSpec, table: Table) -> list[xc.Component]:
     if color_column is None:
         return [builder(x, y, name=name, color=color_constant)]
     groups = table[color_column]
-    keys = list(dict.fromkeys(groups.tolist()))
-    if len(keys) > MAX_LINE_GROUPS:
+    # Missing group values (NaN, NaT, empty text) form one "(missing)" series.
+    if groups.dtype.kind == "f":
+        missing = np.isnan(groups)
+    elif groups.dtype.kind == "M":
+        missing = np.isnat(groups)
+    else:
+        missing = groups == ""
+    keys = list(dict.fromkeys(groups[~missing]))
+    count = len(keys) + (1 if missing.any() else 0)
+    if count > MAX_LINE_GROUPS:
         raise DataError(
-            f"color column {color_column!r} has {len(keys)} distinct values; "
+            f"color column {color_column!r} has {count} distinct values; "
             f"{mark.kind} marks split into at most {MAX_LINE_GROUPS} series"
         )
     out: list[xc.Component] = []
     for key in keys:
-        mask = groups == key
-        out.append(builder(x[mask], y[mask], name=str(key)))
+        mask = (groups == key) & ~missing
+        label = format(float(key), "g") if groups.dtype.kind == "f" else str(key)
+        out.append(builder(x[mask], y[mask], name=label))
+    if missing.any():
+        out.append(builder(x[missing], y[missing], name="(missing)"))
     return out
 
 

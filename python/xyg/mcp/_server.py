@@ -11,6 +11,8 @@ import asyncio
 import base64
 import logging
 import re
+import stat
+import string
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -41,9 +43,13 @@ PNG_WIDTH = 640
 PNG_HEIGHT = 400
 # Fixed JSON framing, text summary, and structured record around inline parts.
 _RESULT_OVERHEAD = 2_000
-# Saved charts are named `xyg-<stem>-<kinds>-<id8>.html`; only names of this
-# shape are ever pruned from the output directory.
+# Saved charts go to `<output-dir>/charts/`, a folder the server creates and
+# marks; they are named `xyg-<ascii stem>-<kinds>-<id8>.html`, and pruning only
+# ever touches regular files of exactly that shape in a marked folder.
+_CHARTS_DIR = "charts"
+_OWNER_MARKER = ".xyg-mcp-charts"
 _SAVED_HTML = re.compile(r"^xyg-[A-Za-z0-9_-]+-[0-9a-f]{8}\.html$")
+_STEM_CHARS = frozenset(string.ascii_letters + string.digits + "-_")
 
 _INSTRUCTIONS = (
     "XYG draws interactive charts of data files in the folders the user allowed with "
@@ -169,26 +175,46 @@ class ChartService:
             html_path=html_path,
         )
 
-    def _save_html(self, chart: Any, source_stem: str, kinds: str, chart_id: str) -> Path:
+    def _charts_dir(self) -> tuple[Path, bool]:
+        """The saved-chart folder and whether this server owns (may prune) it."""
         out = self.config.output_dir
-        out.mkdir(parents=True, exist_ok=True)
-        stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in source_stem)[:60] or "chart"
-        path = out / f"xyg-{stem}-{kinds}-{chart_id[:8]}.html"
+        out.mkdir(parents=True, exist_ok=True, mode=0o700)
+        charts = out / _CHARTS_DIR
+        try:
+            charts.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        else:
+            (charts / _OWNER_MARKER).write_text(
+                "Charts saved by `xyg mcp`; older xyg-*.html files here are pruned.\n",
+                encoding="utf-8",
+            )
+        if charts.is_symlink() or not charts.is_dir():
+            raise DataError(f"{charts} is not a folder the server can save charts in")
+        return charts, (charts / _OWNER_MARKER).is_file()
+
+    def _save_html(self, chart: Any, source_stem: str, kinds: str, chart_id: str) -> Path:
+        charts, owned = self._charts_dir()
+        stem = "".join(c if c in _STEM_CHARS else "_" for c in source_stem)[:60] or "chart"
+        path = charts / f"xyg-{stem}-{kinds}-{chart_id[:8]}.html"
         chart.to_html(path)
-        self._prune_html(keep=path)
+        if owned:
+            self._prune_html(charts, keep=path)
+        else:
+            log.warning("not pruning %s: it has no %s marker", charts, _OWNER_MARKER)
         return path
 
-    def _prune_html(self, *, keep: Path) -> None:
+    def _prune_html(self, charts: Path, *, keep: Path) -> None:
         """Delete the oldest saved charts beyond ``--keep-html`` (ours only)."""
         saved = []
-        for entry in self.config.output_dir.iterdir():
+        for entry in charts.iterdir():
             if entry == keep or not _SAVED_HTML.match(entry.name):
                 continue
             try:
                 info = entry.lstat()
             except OSError:
                 continue
-            if entry.is_file() and not entry.is_symlink():
+            if stat.S_ISREG(info.st_mode):
                 saved.append((info.st_mtime, entry))
         saved.sort(reverse=True)
         for _, entry in saved[self.config.keep_html - 1 :]:
