@@ -7,6 +7,9 @@ import { markOf } from "./55_marks";
 // Split out of 50_chartview.js; augments the prototype so `this.*` is
 // unchanged. Method bodies reference kernel-comm helpers (54) at call time.
 
+// Largest image the save dialog previews as a data: URL (api/export.md §1.1).
+const EXPORT_PREVIEW_MAX_BYTES = 32 * 1024 * 1024;
+
 Object.assign(ChartView.prototype, {
   _initInteraction() {
     const c = this.canvas;
@@ -2449,6 +2452,368 @@ Object.assign(ChartView.prototype, {
     return `${title}.${extension}`;
   },
 
+  // How modebar exports leave the page (api/export.md §1.1). "auto" tries the
+  // browser download and, when the chart sits in a frame that may withhold
+  // downloads, also offers the in-chart save dialog: a frame's sandbox flags
+  // are not readable from inside it, so a withheld download cannot be
+  // detected and must not be reported either way.
+  _exportDelivery() {
+    const value = this._exportConfig().delivery;
+    return value === "download" || value === "dialog" ? value : "auto";
+  },
+
+  // True when the chart runs in a frame whose download policy is unknown. A
+  // host that builds the frame itself (the notebook srcdoc iframe, an app
+  // embed) declares `<meta name="xyg-frame-downloads" content="allowed">`
+  // when it grants `allow-downloads`. That vouches for the immediate frame
+  // only, so the declaration counts when the parent is the top-level page.
+  _exportFrameMayBlockDownloads() {
+    try {
+      if (window.self === window.top) return false;
+    } catch (_err) {
+      return true;
+    }
+    const meta = document.querySelector('meta[name="xyg-frame-downloads"]');
+    if (!meta || meta.getAttribute("content") !== "allowed") return true;
+    try {
+      return window.parent !== window.top;
+    } catch (_err) {
+      return true;
+    }
+  },
+
+  // Single exit for every modebar export. The cancelable `xy:export` event
+  // runs first so a host can route the bytes to its own save API (a chat
+  // artifact's save capability, a postMessage bridge); `preventDefault()`
+  // suppresses the default delivery entirely.
+  _deliverExport(format, blob, filename) {
+    // Raster encoding resolves asynchronously; a chart destroyed meanwhile
+    // must not grow DOM or timers on its dead root.
+    if (this._destroyed) return "destroyed";
+    const delivery = this._exportDelivery();
+    const proceed = this._dispatchChartEvent("export", {
+      format,
+      filename,
+      mime: blob.type,
+      blob,
+      size: blob.size,
+      delivery,
+    }, { cancelable: true });
+    if (!proceed || this._destroyed) return "host";
+    if (delivery === "dialog") {
+      this._openExportDialog(format, blob, filename);
+      return "dialog";
+    }
+    this._downloadExport(blob, filename);
+    if (delivery === "auto" && this._exportFrameMayBlockDownloads()) {
+      this._offerExportFallback(format, blob, filename);
+      return "download+offer";
+    }
+    return "download";
+  },
+
+  // Focus goes back to the export trigger (or the plot) rather than falling
+  // to <body> when fallback chrome holding focus disappears.
+  _restoreExportFocus() {
+    const candidates = [
+      this.root?.querySelector("[data-xy-modebar-export-trigger]"),
+      this.root?.querySelector('[data-xy-slot="canvas"]'),
+    ];
+    for (const target of candidates) {
+      if (!target || typeof target.focus !== "function") continue;
+      target.focus();
+      if (document.activeElement === target) return;
+    }
+  },
+
+  _closeExportFallback() {
+    if (this._exportOfferTimer) clearTimeout(this._exportOfferTimer);
+    this._exportOfferTimer = null;
+    if (this._exportOfferFocusTimer) clearTimeout(this._exportOfferFocusTimer);
+    this._exportOfferFocusTimer = null;
+    const nodes = this.root
+      ? [...this.root.querySelectorAll("[data-xy-export-offer],[data-xy-export-dialog]")]
+      : [];
+    const active = document.activeElement;
+    const hadFocus = nodes.some((node) => node.contains(active));
+    nodes.forEach((node) => node.remove());
+    if (hadFocus && !this._destroyed) this._restoreExportFocus();
+  },
+
+  // Framed "auto" delivery: a quiet notice that never claims the download
+  // succeeded or failed, only that this viewer might block it. It removes
+  // itself after 12 s unless the pointer or keyboard focus is on it.
+  _offerExportFallback(format, blob, filename) {
+    this._closeExportFallback();
+    if (!this.root || this._destroyed) return;
+    const offer = document.createElement("div");
+    offer.dataset.xyExportOffer = format;
+    offer.setAttribute("role", "status");
+    const text = document.createElement("span");
+    text.textContent = "No download? This viewer may block downloads.";
+    offer.appendChild(text);
+    const open = document.createElement("button");
+    open.type = "button";
+    open.dataset.xyExportOfferOpen = "";
+    open.textContent = "Save options";
+    open.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this._openExportDialog(format, blob, filename);
+    });
+    offer.appendChild(open);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.dataset.xyExportClose = "";
+    close.setAttribute("aria-label", "Dismiss");
+    close.textContent = "×";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this._closeExportFallback();
+    });
+    offer.appendChild(close);
+    for (const type of ["pointerdown", "wheel", "dblclick", "click"]) {
+      offer.addEventListener(type, (e) => e.stopPropagation());
+    }
+    let hovered = false;
+    const pause = () => {
+      if (this._exportOfferTimer) clearTimeout(this._exportOfferTimer);
+      this._exportOfferTimer = null;
+    };
+    const schedule = () => {
+      pause();
+      if (hovered || offer.contains(document.activeElement)) return;
+      this._exportOfferTimer = setTimeout(() => {
+        this._exportOfferTimer = null;
+        if (offer.isConnected) this._closeExportFallback();
+      }, 12000);
+    };
+    offer.addEventListener("pointerenter", () => { hovered = true; pause(); });
+    offer.addEventListener("pointerleave", () => { hovered = false; schedule(); });
+    offer.addEventListener("focusin", pause);
+    offer.addEventListener("focusout", () => {
+      if (this._exportOfferFocusTimer) clearTimeout(this._exportOfferFocusTimer);
+      this._exportOfferFocusTimer = setTimeout(() => {
+        this._exportOfferFocusTimer = null;
+        if (offer.isConnected) schedule();
+      }, 0);
+    });
+    offer.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") this._closeExportFallback();
+    });
+    this.root.appendChild(offer);
+    schedule();
+  },
+
+  // The in-chart save dialog: bytes stay in the page and are handed to the
+  // user through channels a sandbox without `allow-downloads` still permits —
+  // an image they can right-click/long-press to save, and clipboard copy from
+  // a fresh click. Status text reports only outcomes that were observed.
+  _openExportDialog(format, blob, filename) {
+    this._closeExportFallback();
+    if (!this.root || this._destroyed) return;
+    const dialog = document.createElement("div");
+    dialog.dataset.xyExportDialog = format;
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "false");
+    dialog.setAttribute("aria-label", `Save ${filename}`);
+    dialog.tabIndex = -1;
+    const header = document.createElement("div");
+    header.dataset.xyExportDialogHeader = "";
+    const title = document.createElement("strong");
+    title.textContent = `Save ${filename}`;
+    header.appendChild(title);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.dataset.xyExportClose = "";
+    close.setAttribute("aria-label", "Close");
+    close.textContent = "×";
+    header.appendChild(close);
+    dialog.appendChild(header);
+    const isImage = format === "png" || format === "jpeg" || format === "webp" || format === "svg";
+    const hasText = format === "csv" || format === "svg";
+    const canCopyImage = format === "png" && typeof ClipboardItem === "function"
+      && Boolean(navigator.clipboard?.write);
+    const hasCopy = hasText || canCopyImage;
+    // The note describes only what the dialog actually offers: the image
+    // while its preview is showing, and copy only when a Copy button exists.
+    const note = document.createElement("p");
+    note.dataset.xyExportDialogNote = "";
+    let previewShown = isImage;
+    const describe = () => {
+      const copyHint = format === "csv" ? "copy the data below" : "copy it below";
+      if (previewShown) {
+        note.textContent = "If no file was downloaded, right-click or long-press the image and "
+          + `choose \u201cSave image\u201d${hasCopy ? `, or ${copyHint}` : ""}.`;
+      } else if (hasCopy) {
+        note.textContent = `If no file was downloaded, ${copyHint}.`;
+      } else {
+        // Point at menu formats this dialog can copy, never at the host.
+        const menu = Array.isArray(this._exportConfig().formats)
+          ? this._exportConfig().formats
+          : ["png", "svg", "csv"];
+        const copyable = ["svg", "csv"];
+        if (typeof ClipboardItem === "function" && navigator.clipboard?.write) copyable.push("png");
+        const others = menu
+          .filter((name) => name !== format && copyable.includes(name))
+          .map((name) => name.toUpperCase());
+        const list = others.length > 1
+          ? `${others.slice(0, -1).join(", ")} or ${others[others.length - 1]}`
+          : others[0];
+        note.textContent = list
+          ? `If no file was downloaded, export as ${list} from the menu, or export from the host application.`
+          : "If no file was downloaded, export from the host application instead.";
+      }
+    };
+    describe();
+    dialog.appendChild(note);
+    const status = document.createElement("p");
+    status.dataset.xyExportStatus = "";
+    status.setAttribute("aria-live", "polite");
+    const report = (state, message) => {
+      status.dataset.xyExportStatus = state;
+      status.textContent = message;
+    };
+    let textArea = null;
+    if (isImage) {
+      if (blob.size > EXPORT_PREVIEW_MAX_BYTES) {
+        // A data: URL is ~4/3 of the bytes and lives in the page as a string;
+        // past the cap the preview would stall or fail without saying so.
+        previewShown = false;
+        describe();
+        report("preview-too-large",
+          `This image (${Math.ceil(blob.size / 1048576)} MB) is too large to preview here. `
+          + "Lower the export scale, or export from the host application.");
+      } else {
+        const preview = document.createElement("img");
+        preview.dataset.xyExportPreview = "";
+        preview.alt = filename;
+        const failed = () => {
+          previewShown = false;
+          preview.remove();
+          describe();
+          report("preview-failed", "The image preview could not be created in this viewer.");
+        };
+        preview.addEventListener("error", failed);
+        dialog.appendChild(preview);
+        // data: URL, not blob: — the standalone CSP admits only `img-src data:`.
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") preview.src = reader.result;
+          else failed();
+        };
+        reader.onerror = failed;
+        reader.readAsDataURL(blob);
+      }
+    }
+    if (hasText) {
+      textArea = document.createElement("textarea");
+      textArea.dataset.xyExportText = "";
+      textArea.readOnly = true;
+      textArea.setAttribute("aria-label", `${filename} contents`);
+      textArea.spellcheck = false;
+      if (format === "svg") textArea.style.display = "none";
+      dialog.appendChild(textArea);
+      blob.text()
+        .then((value) => { textArea.value = value; })
+        .catch(() => report("text-failed", "The export text could not be read."));
+    }
+    const actions = document.createElement("div");
+    actions.dataset.xyExportActions = "";
+    if (hasCopy) {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.dataset.xyExportCopy = format;
+      copy.textContent = format === "csv" ? "Copy CSV" : format === "svg" ? "Copy SVG" : "Copy image";
+      copy.addEventListener("click", (e) => {
+        e.stopPropagation();
+        report("", "");
+        this._copyExport(format, blob, textArea)
+          .catch(() => "copy-failed")
+          .then((outcome) => {
+            if (outcome === "copied") {
+              report("copied", `Copied ${format.toUpperCase()} to the clipboard.`);
+              return;
+            }
+            if (outcome === "text-failed") {
+              report("text-failed", "The export text could not be read, so nothing was copied.");
+              return;
+            }
+            report("copy-failed", textArea
+              ? "This viewer blocked clipboard access. Select the text and copy it manually."
+              : previewShown
+                ? "This viewer blocked clipboard access. Save the image instead."
+                : "This viewer blocked clipboard access.");
+            if (textArea && textArea.isConnected) {
+              textArea.style.display = "";
+              textArea.focus();
+              textArea.select();
+            }
+          });
+      });
+      actions.appendChild(copy);
+    }
+    dialog.appendChild(actions);
+    dialog.appendChild(status);
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this._closeExportFallback();
+    });
+    dialog.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") this._closeExportFallback();
+    });
+    for (const type of ["pointerdown", "pointermove", "wheel", "dblclick", "click"]) {
+      dialog.addEventListener(type, (e) => e.stopPropagation());
+    }
+    this.root.appendChild(dialog);
+    (actions.querySelector("button") || close).focus();
+  },
+
+  // Resolves "copied" only when the browser confirmed the write,
+  // "text-failed" when the export text could not be read, and "copy-failed"
+  // otherwise. The async Clipboard API needs a permission a sandboxed or
+  // cross-origin frame often lacks, so text falls back to the legacy copy
+  // command on a selection.
+  async _copyExport(format, blob, textArea) {
+    if (format === "png" && !textArea) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]);
+        return "copied";
+      } catch (_err) {
+        return "copy-failed";
+      }
+    }
+    let text;
+    try {
+      text = textArea && textArea.value ? textArea.value : await blob.text();
+    } catch (_err) {
+      return "text-failed";
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return "copied";
+      }
+    } catch (_err) {
+      // Fall through to the selection-based copy below.
+    }
+    if (!textArea) return "copy-failed";
+    const hidden = textArea.style.display === "none";
+    if (hidden) textArea.style.display = "";
+    textArea.value = text;
+    textArea.focus();
+    textArea.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy") === true;
+    } catch (_err) {
+      copied = false;
+    }
+    if (hidden) textArea.style.display = "none";
+    return copied ? "copied" : "copy-failed";
+  },
+
   _downloadExport(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -2519,7 +2884,8 @@ Object.assign(ChartView.prototype, {
     clone.querySelectorAll(
       '[data-xy-slot="modebar"],[data-xy-slot="tooltip"],' +
       '[data-xy-slot="selection"],[data-xy-selection-lasso-overlay],' +
-      '[data-xy-slot="crosshair_x"],[data-xy-slot="crosshair_y"]'
+      '[data-xy-slot="crosshair_x"],[data-xy-slot="crosshair_y"],' +
+      '[data-xy-export-offer],[data-xy-export-dialog]'
     ).forEach((node) => node.remove());
     const stylesheet = document.createElement("style");
     stylesheet.textContent = XY_CHROME_CSS;
@@ -2532,7 +2898,8 @@ Object.assign(ChartView.prototype, {
 
   _exportSvg() {
     const svg = this._exportSvgMarkup();
-    this._downloadExport(
+    return this._deliverExport(
+      "svg",
       new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
       this._exportFilename("svg")
     );
@@ -2588,7 +2955,7 @@ Object.assign(ChartView.prototype, {
           const actual = blob.type === "image/jpeg" ? "jpg"
             : blob.type === "image/webp" ? "webp"
             : "png";
-          this._downloadExport(blob, this._exportFilename(actual));
+          this._deliverExport(actual === "jpg" ? "jpeg" : actual, blob, this._exportFilename(actual));
           resolve();
         }, mime, format === "png" ? undefined : quality);
       };
@@ -2651,7 +3018,8 @@ Object.assign(ChartView.prototype, {
   },
 
   _exportCsv() {
-    this._downloadExport(
+    return this._deliverExport(
+      "csv",
       new Blob([this._exportCsvText()], { type: "text/csv;charset=utf-8" }),
       this._exportFilename("csv")
     );

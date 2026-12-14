@@ -570,6 +570,53 @@ def _notebook_dimension(value: object, fallback: int) -> tuple[str, bool]:
     return f"{fallback}px", True
 
 
+_FRAME_DOWNLOADS_META = '<meta name="xyg-frame-downloads" content="allowed">'
+_FRAME_DOWNLOADS_EXISTING_RE = _re.compile(
+    r"<meta\b[^>]*(?<![\w-])name\s*=\s*[\"']?xyg-frame-downloads(?:[\"'\s/>])", _re.IGNORECASE
+)
+_CHARSET_META_RE = _re.compile(r"<meta\b[^>]*\bcharset\s*=[^>]*>", _re.IGNORECASE)
+_HEAD_START_RE = _re.compile(r"<head\b[^>]*>", _re.IGNORECASE)
+_DOCTYPE_RE = _re.compile(r"<!doctype\b[^>]*>", _re.IGNORECASE)
+# The declaration lives in the head; bundled scripts and data after it never
+# count, even when their text happens to spell a matching tag.
+_HEAD_END_RE = _re.compile(r"</head\s*>|<body\b", _re.IGNORECASE)
+
+
+def declare_frame_downloads(document: str) -> str:
+    """Declare that the iframe hosting `document` grants ``allow-downloads``.
+
+    Use it on ``to_html()`` output when your page creates the iframe itself,
+    with ``allow-downloads`` in its sandbox (or no sandbox), directly in the
+    top-level page. The modebar then downloads without its "this viewer may
+    block downloads" notice (spec/api/export.md §1.1). The client honors the
+    declaration only in a direct child of the top-level page, because a frame
+    cannot vouch for its ancestors.
+
+    The meta goes after the charset ``<meta>`` if there is one, else after the
+    ``<head>`` start tag, else after the doctype, matched case-insensitively,
+    so the doctype stays first and the page never drops into quirks mode. A
+    document with none of the three gets the meta prepended (it has no doctype,
+    so this cannot change its rendering mode). Only the head is searched: the
+    text before ``</head>`` or ``<body>``. A document whose head already
+    carries any ``xyg-frame-downloads`` meta, whatever its content, is
+    returned unchanged: the author's declaration wins and the call is
+    idempotent.
+
+    Args:
+        document: A standalone HTML document, normally from ``to_html()``.
+    """
+    end = _HEAD_END_RE.search(document)
+    head = document[: end.start()] if end else document
+    if _FRAME_DOWNLOADS_EXISTING_RE.search(head):
+        return document
+    for pattern in (_CHARSET_META_RE, _HEAD_START_RE, _DOCTYPE_RE):
+        match = pattern.search(head)
+        if match:
+            at = match.end()
+            return document[:at] + _FRAME_DOWNLOADS_META + document[at:]
+    return _FRAME_DOWNLOADS_META + document
+
+
 def notebook_iframe(doc: str, *, width: object, height: object) -> str:
     """Embed a standalone document without leaking its CSS into a notebook.
 
@@ -578,15 +625,29 @@ def notebook_iframe(doc: str, *, width: object, height: object) -> str:
     apply the standalone document's global selectors to the notebook itself.
     ``srcdoc`` gives the export a real document boundary while preserving the
     self-contained, offline display path.
+
+    The sandbox keeps the export in an opaque origin but grants
+    ``allow-downloads`` so the modebar's user-initiated downloads reach the
+    notebook's browser, and declares that grant to the client with
+    ``<meta name="xyg-frame-downloads" content="allowed">``; the chart then
+    skips its "may block downloads" notice when this frame's parent is the
+    top-level page (api/export.md §1.1). ``allow="clipboard-write"`` lets the
+    save dialog copy SVG/CSV/PNG. It is write-only — the frame can never read
+    the clipboard — and Chromium may allow writes from a focused frame without
+    a fresh gesture, which is acceptable for a document XYG generated. A
+    notebook frontend that withholds either still wins: a nested frame (VS
+    Code, Colab) keeps the notice, and ``export_config(delivery="dialog")``
+    skips the download altogether.
     """
     width_css, fixed_width = _notebook_dimension(width, 900)
     height_css, _ = _notebook_dimension(height, 420)
     width_attr = width_css.removesuffix("px")
     height_attr = height_css.removesuffix("px")
-    source = _html.escape(doc, quote=True)
+    source = _html.escape(declare_frame_downloads(doc), quote=True)
     width_style = f"width:100%;max-width:{width_css}" if fixed_width else f"width:{width_css}"
     return (
-        '<iframe class="xy-notebook-frame" sandbox="allow-scripts" '
+        '<iframe class="xy-notebook-frame" sandbox="allow-scripts allow-downloads" '
+        'allow="clipboard-write" '
         f'width="{width_attr}" height="{height_attr}" '
         f'style="display:block;{width_style};height:{height_css};margin-left:8px;'
         'border:0;background:transparent" '

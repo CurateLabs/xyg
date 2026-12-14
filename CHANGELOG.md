@@ -33,6 +33,26 @@ its acceptance remains gated by #108.
   `display="html"` notebook output); the comm-backed notebook widget still
   needs `widget(wasm_ticks=...)`. `FacetGrid.to_html()` panels with density
   traces now also start inline density refinement, as single-chart exports do.
+- Modebar PNG/JPEG/WebP/SVG/CSV exports no longer vanish silently in frames
+  that withhold downloads, such as chat artifacts and
+  `<iframe sandbox="allow-scripts">` (#1124). Each export first dispatches a
+  cancelable `xy:export` DOM event carrying `{format, filename, mime, blob,
+  size, delivery}`; a handler that calls `preventDefault()` takes the bytes
+  and the browser download is skipped. In a frame that may block downloads,
+  the default `"auto"` delivery still starts the download and adds a "Save
+  options" notice. The notice closes itself after 12 s, pauses under the
+  pointer or focus, and closes on Escape. A host that creates the frame with
+  `allow-downloads` suppresses the notice with
+  `xyg.export.declare_frame_downloads(html)`, which adds
+  `<meta name="xyg-frame-downloads" content="allowed">`; the notebook iframe
+  and Streamlit example now do this. The notice's in-chart dialog shows the
+  image to save by hand and copies SVG/CSV (and PNG where the browser allows)
+  to the clipboard. It reports only confirmed copies, and its instructions
+  name only the options it actually shows. New `export_config(delivery="auto" |
+  "download" | "dialog")` drops the notice or skips the download. The
+  notebook `display="html"` iframe now grants `allow-downloads` and
+  `clipboard-write`. Docs now say what the browser CSV holds: the embedded,
+  possibly decimated rows, with no rows for density traces.
 - Colormapped `contourf` fills honor authored opacity above 0.9, including
   pyplot's opaque default and masked-corner triangle traces (#1046).
   Their heatmap and triangle paints no longer apply an extra 0.9 cap. Static

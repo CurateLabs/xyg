@@ -108,7 +108,7 @@ def test_show_html_returns_isolated_iframe_view_without_widget() -> None:
     html = view._repr_html_()
     assert isinstance(view, export.HtmlView)
     assert html.startswith('<iframe class="xy-notebook-frame"')
-    assert 'sandbox="allow-scripts"' in html
+    assert 'sandbox="allow-scripts allow-downloads"' in html
     assert str(view) == html
     assert chart._widget is None  # the html host never opens a widget comm
 

@@ -144,7 +144,7 @@ def test_notebook_repr_isolates_standalone_document_styles() -> None:
     html = fig._repr_html_()
 
     assert html.startswith('<iframe class="xy-notebook-frame"')
-    assert 'sandbox="allow-scripts"' in html
+    assert 'sandbox="allow-scripts allow-downloads"' in html
     assert 'width="558" height="418"' in html
     assert "margin-left:8px" in html
     assert "<style>" not in html

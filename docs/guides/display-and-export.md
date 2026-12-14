@@ -99,6 +99,7 @@ xyg.chart(
         height=800,
         scale=2,
         background="auto",
+        delivery="auto",  # or "download" / "dialog"
     ),
 )
 ~~~
@@ -107,12 +108,58 @@ The browser modebar shows the client-safe subset (`png`, `jpeg`, `webp`,
 `svg`, `csv`) with the same filename, scale, background, and quality semantics
 as the Python exporters; `pdf`/`html` entries affect Python-side defaults
 only. `formats=[]` hides the download menu entirely. Standalone HTML exports
-keep the download menu working without any Python kernel attached; their CSV
-holds only the rows embedded in the file, and viewers that block downloads,
-such as chat artifacts, make the menu do nothing
-([#1124](https://github.com/CurateLabs/xyg/issues/1124)). Native application
+keep the download menu without any Python kernel attached. Native application
 payloads inherit the same spec-driven configuration. Explicit arguments
 to `to_image()`/`write_image()` always override the declarative defaults.
+
+The menu's CSV is built from the data embedded in the page, not from your
+source data. Long lines and large scatters hold the decimated rows shipped to
+the browser, values have 32-bit float precision, and density traces contribute
+no rows. Use `to_image()` or your own data frame for a full-fidelity file.
+
+### Downloads in Sandboxed Viewers
+
+Chat artifacts, many app iframes, and `<iframe sandbox>` without
+`allow-downloads` block the download without telling the page, so the chart
+cannot know whether a file was saved. `delivery` sets what happens:
+
+- `"auto"` (default) starts the download. When the chart is inside a frame
+  that may block downloads, it also shows a short-lived **Save options**
+  notice. The notice stays while you point at it or tab into it, and Escape
+  closes it. The notice opens an
+  in-chart dialog that shows the image, which you can right-click or
+  long-press to save, and copy buttons for SVG and CSV (and PNG where the
+  browser allows). It says "Copied" only when the copy succeeded.
+- `"download"` only starts the download, with no notice.
+- `"dialog"` skips the download and opens the dialog. Use it for viewers you
+  know block downloads.
+
+A page with its own save function can take the file instead. Every modebar
+export first dispatches a cancelable `xy:export` event:
+
+~~~javascript
+document.addEventListener("xy:export", (event) => {
+  const { format, filename, mime, blob } = event.detail;
+  event.preventDefault(); // no browser download, no dialog
+  mySaveFunction(blob, filename, mime);
+});
+~~~
+
+If your page builds the iframe itself and grants `allow-downloads`, declare it
+so the notice is not shown:
+
+~~~python
+from xyg.export import declare_frame_downloads
+
+html = declare_frame_downloads(chart.to_html())
+~~~
+
+This adds `<meta name="xyg-frame-downloads" content="allowed">` to the
+document. The notice is then skipped when the iframe sits directly in the
+top-level page. The notebook `display="html"` iframe does this, and so does
+the Streamlit example. A notebook nested inside another frame, such as in VS
+Code or Colab, still shows the notice, because it cannot know whether its
+outer frame allows downloads.
 
 ## Standalone HTML
 

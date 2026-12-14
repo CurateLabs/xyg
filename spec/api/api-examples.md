@@ -469,9 +469,11 @@ across every browser-resolved file instead of paying browser startup per
 figure.
 
 Export defaults travel with the chart. `xyg.export_config(...)` is a chart child
-taking `formats`, `filename`, `width`, `height`, `scale`, `background`, and
-`quality`; it sets the browser modebar's download menu (the client-safe subset
-png/jpeg/webp/svg/csv, in the given order — an empty list hides the menu) and
+taking `formats`, `filename`, `width`, `height`, `scale`, `background`,
+`quality`, and `delivery`; it sets the browser modebar's download menu (the
+client-safe subset png/jpeg/webp/svg/csv, in the given order — an empty list
+hides the menu) and how the menu hands files over (`delivery`, see
+[export.md](export.md) §1.1), and
 supplies the `width`/`height`/`scale`/`background`/`quality` defaults for any
 of those arguments omitted from `to_image`, `write_image`, or that chart's
 files in `write_images`. Explicit arguments override them.

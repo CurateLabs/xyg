@@ -14,6 +14,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import xyg
+from xyg.export import declare_frame_downloads
 
 GRAPHFORGE_KINDS = ("graphforge-property", "graphforge-pagerank")
 KINDS = ("scatter", "line", "bar", "graph", *GRAPHFORGE_KINDS)
@@ -76,7 +77,11 @@ def main() -> None:
     )
     chart = build_chart(kind, count)
     st.caption(kind if kind in GRAPHFORGE_KINDS else f"{kind} · {count} rows")
-    components.html(chart.to_html(), height=400, scrolling=False)
+    # Streamlit's component iframe grants `allow-downloads` and is a direct
+    # child of the app page, so declare it: the modebar then downloads without
+    # its "this viewer may block downloads" notice (spec/api/export.md §1.1).
+    html = declare_frame_downloads(chart.to_html())
+    components.html(html, height=400, scrolling=False)
     svg, png = chart.to_svg(), chart.to_png()
     if kind in GRAPHFORGE_KINDS:
         with st.expander("Static exports"):

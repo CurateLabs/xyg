@@ -43,7 +43,7 @@ decimated or sampled subset. **No** means the feature needs a live host.
 | Chunked larger-than-memory views | No | Yes |
 | Animation | Works | Python animation callbacks |
 | Keyboard navigation and screen-reader readout | Works | Exact values in the readout |
-| Modebar PNG/JPEG/WebP/SVG/CSV download | Works when the page may download; CSV holds only embedded rows; does nothing in sandboxed viewers such as chat artifacts ([#1124](https://github.com/CurateLabs/xyg/issues/1124)) | Python `to_image()` exports from the full data |
+| Modebar PNG/JPEG/WebP/SVG/CSV download | Works where the page may download. In a frame, a save dialog is also offered for viewers that block downloads. CSV holds only the embedded rows (no density rows) | Python `to_image()` exports from the full data |
 | Graph, geographic, and temporal charts | Frozen snapshots work offline | Live layout, geographic level of detail, and time scrubbing |
 | Python callbacks (`on_hover`, `on_click`, `on_brush`, `on_select`, `on_view_change`) | No | Yes |
 
@@ -67,8 +67,15 @@ limits apply:
   policy omits `wasm-unsafe-eval` shows the chart without tick labels, keeps
   the density overview, and reports `xy:wasm_ticks_error` and
   `xy:wasm_density_no_refinement`.
-- Viewers that block downloads make the modebar download menu do nothing
-  ([#1124](https://github.com/CurateLabs/xyg/issues/1124)).
+- Some viewers block downloads without telling the page. Inside a frame that
+  may block them, the chart still starts the download and also shows a
+  **Save options** notice.
+  It opens a dialog where you can right-click or long-press the image to save
+  it, or copy SVG/CSV to the clipboard. `export_config(delivery="dialog")`
+  skips the download and opens the dialog directly. A page that has its own
+  save function can listen for the cancelable `xy:export` event, which
+  carries the file as a `Blob`. See
+  [Display and Export](/docs/xy/guides/display-and-export/).
 
 Interactive charts inside Claude Desktop and ChatGPT Desktop through a local
 MCP server are tracked in

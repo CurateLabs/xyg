@@ -204,9 +204,19 @@ They carry no `view`, and no interaction switch gates them:
 | `xy:context_restored` | `{loss_count, restore_count}` — a live frame is back (`:775`). |
 | `xy:context_restore_failed` | `{loss_count, message}` — recovery gave up; the root is replaced with an error string (`:761`). |
 
-Those nine are the whole `xy:` surface — every one goes through
-`_dispatchChartEvent` (`50_chartview.ts:451`), and there is no other
-`CustomEvent` dispatch in `js/src/`.
+One event reports a modebar export and is the only **cancelable** `xy:`
+event. It carries no `view`, and no interaction switch gates it:
+
+| Event | Detail |
+| --- | --- |
+| `xy:export` | `{format, filename, mime, blob, size, delivery}`, dispatched before the default download for every modebar PNG/JPEG/WebP/SVG/CSV export. `preventDefault()` suppresses the download and the save dialog so a host can route `blob` to its own save API. Contract: [`export.md`](export.md) §1.1. |
+
+Every `xy:` event goes through `_dispatchChartEvent` (`50_chartview.ts`), which
+returns `false` only when a listener canceled a cancelable event. Further
+`xy:` events are specified with their features: animation lifecycle
+([`../design/animation.md`](../design/animation.md)), the WASM tick and
+density diagnostics ([`browser-wasm.md`](browser-wasm.md)), and the filter
+session and chunked-frame events (`49_filter_dashboard.ts`, `60_entries.ts`).
 
 Kernel-side callbacks (`python/xyg/channel.py`), wired through
 `Chart(on_hover=…, on_click=…, on_brush=…, on_select=…, on_view_change=…)`:

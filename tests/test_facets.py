@@ -362,7 +362,7 @@ def test_facet_notebook_repr_isolates_standalone_document() -> None:
     document = _html.unescape(repr_html)
 
     assert repr_html.startswith('<iframe class="xy-notebook-frame"')
-    assert 'sandbox="allow-scripts"' in repr_html
+    assert 'sandbox="allow-scripts allow-downloads"' in repr_html
     assert 'width="600" height="434"' in repr_html
     assert "<!doctype html>" in document
     assert '<body class="xy-facet-document">' in document

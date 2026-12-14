@@ -235,6 +235,17 @@ export const XY_CHROME_CSS = `
 :where(.xy [data-xy-slot="canvas"][data-xy-dragmode="none"]){cursor:default}
 :where(.xy [data-xy-slot="canvas"]:focus-visible){outline:2px solid var(--chart-focus,#aa99ec);outline-offset:2px}
 :where(.xy) button[data-xy-slot="modebar_button"]:focus-visible{box-shadow:0 0 0 2px var(--chart-modebar-focus,var(--chart-focus,var(--xy-modebar-focus))),0 0 0 3px var(--chart-modebar-bg,var(--xy-modebar-bg));outline:none}
+:where(.xy [data-xy-export-offer]){position:absolute;left:8px;right:8px;bottom:8px;z-index:8;display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--xy-modebar-border);border-radius:8px;background:var(--chart-modebar-bg,var(--xy-modebar-menu-bg));color:var(--xy-modebar-text-strong);box-shadow:var(--xy-modebar-menu-shadow);font-size:12px;line-height:16px;pointer-events:auto}
+:where(.xy [data-xy-export-offer]) > span{flex:1 1 auto;min-width:0}
+:where(.xy [data-xy-export-dialog]){position:absolute;inset:8px;z-index:9;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:auto;padding:10px 12px;border:1px solid var(--xy-modebar-border);border-radius:8px;background:var(--chart-modebar-bg,var(--xy-modebar-menu-bg));color:var(--xy-modebar-text-strong);box-shadow:var(--xy-modebar-menu-shadow);font-size:12px;line-height:16px;pointer-events:auto}
+:where(.xy [data-xy-export-dialog-header]){display:flex;align-items:center;justify-content:space-between;gap:8px}
+:where(.xy [data-xy-export-dialog]) p{margin:0;color:var(--xy-modebar-text)}
+:where(.xy [data-xy-export-preview]){display:block;max-width:100%;min-height:0;flex:1 1 auto;object-fit:contain;align-self:center;border:1px solid var(--xy-modebar-separator)}
+:where(.xy [data-xy-export-text]){flex:1 1 auto;min-height:60px;width:100%;box-sizing:border-box;font:11px/1.4 ui-monospace,monospace;resize:none}
+:where(.xy [data-xy-export-actions]){display:flex;gap:8px}
+:where(.xy [data-xy-export-offer],.xy [data-xy-export-dialog]) button{min-height:24px;padding:2px 8px;border:1px solid var(--xy-modebar-border);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+:where(.xy [data-xy-export-offer],.xy [data-xy-export-dialog]) button:focus-visible{outline:2px solid var(--chart-focus,var(--xy-modebar-focus));outline-offset:1px}
+@media (pointer:coarse){:where(.xy [data-xy-export-offer],.xy [data-xy-export-dialog]) button{min-width:44px;min-height:44px}}
 @media (prefers-reduced-motion:reduce){:where(.xy [data-xy-slot="modebar"]),:where(.xy) button[data-xy-slot="modebar_button"],:where(.xy [data-xy-modebar-menu-indicator]){transition-duration:0s!important}:where(.xy [data-xy-modebar-drag-handle]){transform:translate3d(calc(-100% - 5px),-50%,0);transition:opacity 120ms ease}:where(.xy [data-xy-slot="modebar"][data-xy-modebar-drag-peek-side="right"] [data-xy-modebar-drag-handle]){transform:translate3d(calc(100% + 5px),-50%,0)}}
 @media (forced-colors:active){:where(.xy [data-xy-slot="modebar"],.xy [data-xy-slot="tooltip"]){border:1px solid CanvasText}:where(.xy) button[data-xy-slot="modebar_button"].xy-active{outline:2px solid Highlight}:where(.xy [data-xy-slot="canvas"]:focus){outline:2px solid Highlight}}
 }

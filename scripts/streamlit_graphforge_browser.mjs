@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 
+// The Streamlit example's only addition to the public document: it declares
+// that the component iframe grants downloads (spec/api/export.md §1.1).
+const DOWNLOADS_DECLARATION = '<meta name="xyg-frame-downloads" content="allowed">';
+
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export async function qualifyStreamlitGraphForge(browser, url, output, paint) {
@@ -53,7 +57,9 @@ export async function qualifyStreamlitGraphForge(browser, url, output, paint) {
     assert.equal(await element.count(), 1);
     const frame = await (await element.elementHandle()).contentFrame();
     await frame.waitForFunction(() => globalThis.graphforgeAttached?.length === 1);
-    const html = await element.getAttribute('srcdoc');
+    const embedded = await element.getAttribute('srcdoc');
+    assert.ok(embedded.includes(DOWNLOADS_DECLARATION), `${kind}: Streamlit embed lacks the downloads declaration`);
+    const html = embedded.replace(DOWNLOADS_DECLARATION, '');
     assert.equal(sha256(html), direct.cases[kind].artifacts.html.sha256, `${kind}: direct HTML differs`);
     assert.equal(await frame.locator('script[src],link[rel="stylesheet"]').count(), 0);
     // PageRank defaults encode the score in size and keep neutral paint.
@@ -116,7 +122,7 @@ export async function qualifyStreamlitGraphForge(browser, url, output, paint) {
       await page.mouse.move(box.x + box.width / 2, box.y + 20);
       await page.mouse.wheel(0, -30);
       await first.frame.waitForFunction(old => JSON.stringify(graphforgeAttached[0].view) !== JSON.stringify(old), before);
-      assert.equal(await page.locator('iframe').getAttribute('srcdoc'), first.html);
+      assert.equal((await page.locator('iframe').getAttribute('srcdoc')).replace(DOWNLOADS_DECLARATION, ''), first.html);
       await page.getByText('Pan, zoom and hover in the chart. Selection stays in the browser.', { exact: true }).waitFor();
       await page.getByText('Static exports', { exact: true }).click();
       const images = page.locator('[data-testid="stImage"] img');

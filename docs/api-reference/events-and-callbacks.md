@@ -64,6 +64,7 @@ The client dispatches bubbling custom events from the chart root:
 | `xy:click` | Data-space `x`/`y`, optional row hit, trace/index, and viewport |
 | `xy:select` | Selected `total`, viewport, and range or polygon when resolved locally |
 | `xy:view_change` | Per-axis `ranges`, `source`, changed `axes`, `phase`, `interaction_id` (with `x0`/`x1`/`y0`/`y1` aliases) |
+| `xy:export` | Modebar export `format`, `filename`, `mime`, `blob`, `size`, `delivery`. Cancelable: `preventDefault()` replaces the browser download and save dialog with your own save |
 
 A live hover can emit an immediate resident readout followed by an exact update.
 Consumers that only need the canonical Python row should use `on_hover`.
