@@ -79,4 +79,5 @@ checks are shared Rust composition behavior; the application owns event
 routing and state. See [Use with GraphForge](/docs/xy/integrations/graphforge/).
 
 Linked charts broadcast viewport ranges only. They do not automatically link
-selection state or cross-filter data.
+selection state or cross-filter data; facet panels are the exception and share
+a selection with `facet_chart(..., link_select=True)`.

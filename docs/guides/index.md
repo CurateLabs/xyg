@@ -13,6 +13,7 @@ description: Display, export, stream, link, deploy, and troubleshoot XYG charts.
   covers synchronized ranges, application-driven cross-filtering, and the
   browser's live-context budget.
 - [Serving, CSP, and offline use](/docs/xy/guides/serving-csp-and-offline-use/)
+- [Static HTML vs live hosts](/docs/xy/guides/static-html-vs-live-hosts/)
   explains bundled assets, standalone HTML security, strict CSP wrappers, and
   air-gapped environments.
 - [Troubleshooting](/docs/xy/guides/troubleshooting/) maps common runtime and
