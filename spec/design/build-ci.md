@@ -255,6 +255,14 @@ the JupyterLab UUID, induced-edge, mask, complete RGBA, native-capacity refusal,
 history, pan/wheel, isolation and disposal oracles. Both runs are required in the
 existing aggregate; the workflow verifier rejects conditional, commented,
 echo-only or failure-masked execution. No new status or relaxed deadline is used.
+`Default notebook widget ticks` (#1123) runs
+`scripts/widget_ticks_notebook_smoke.mjs` in JupyterLab (the job's `.venv`) and
+in the same pinned Notebook7 environment. Each run opens
+`tests/notebook_widget_ticks.ipynb`, requires two default widgets (no
+`wasm_ticks`) to reach `data-xy-tick-state="rust-wasm"` with tick labels,
+requires the labels to change after a trusted wheel zoom, and requires exactly
+one kernel-served inline module request for the page and no fetch of a tick
+asset or external origin. The workflow verifier pins both commands.
 `Retain graph notebook region evidence` runs on success and failure and uploads
 region reports, input notebooks, PNGs and immediate pixel/failure JSON files.
 Jupyter private credentials and runtime subdirectories are excluded. Missing

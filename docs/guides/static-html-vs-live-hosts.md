@@ -31,7 +31,7 @@ decimated or sampled subset. **No** means the feature needs a live host.
 | --- | --- | --- |
 | Pan, zoom, reset, back/forward view history | Works | Python view-state callbacks and `set_view()` |
 | Zoom detail on long, decimated lines | Partial: only the rows shipped at export | Re-decimates the visible window from the full data |
-| Axis ticks and tick labels | Works, and follows pan and zoom | The notebook widget needs `chart.widget(wasm_ticks=...)` for ticks ([#1123](https://github.com/CurateLabs/xyg/issues/1123)) |
+| Axis ticks and tick labels | Works, and follows pan and zoom | Same; the notebook widget receives the tick resolver from its kernel once per page ([#1123](https://github.com/CurateLabs/xyg/issues/1123)) |
 | Hover tooltip | Partial: values decoded from the embedded data (f32), no hover on density traces | Exact f64 values from the source row |
 | Click events | Works as DOM `xy:click` events | Python `on_click` with the exact row |
 | Legend toggles | Works; on density traces, hiding a category filters only the sampled overlay | Re-bins the density grid without the hidden rows |

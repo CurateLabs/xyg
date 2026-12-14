@@ -2143,6 +2143,15 @@ def validate_ci_workflow(path: Path = DEFAULT_CI_WORKFLOW) -> list[str]:
         "node scripts/graph_notebook_regions_smoke.mjs --frontend notebook7",
         'XYG_GRAPH_REGION_DPR=2 XYG_GRAPH_REGION_REPORT="$RUNNER_TEMP/graph-regions-notebook7-dpr2.json" node scripts/graph_notebook_regions_smoke.mjs --frontend notebook7',
     )
+    _require_step_runs_exactly(
+        errors,
+        jobs.get("test", ""),
+        "Default notebook widget ticks",
+        "default comm-backed widget Rust/WASM ticks in JupyterLab and Notebook 7 (#1123)",
+        'export XYG_CHROMIUM="$(node -e "console.log(require(\'playwright\').chromium.executablePath())")"',
+        "node scripts/widget_ticks_notebook_smoke.mjs --frontend jupyterlab",
+        'XYG_WIDGET_JUPYTER="$RUNNER_TEMP/graph-notebook7-env/bin/jupyter-notebook" node scripts/widget_ticks_notebook_smoke.mjs --frontend notebook7',
+    )
     region_upload_name = "Retain graph notebook region evidence"
     _require_step_contains(
         errors,

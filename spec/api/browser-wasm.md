@@ -221,7 +221,66 @@ Workers, so this does not occur. `to_html()` embeds the artifact whenever `wasm_
 `FacetGrid.to_html()` always embeds it; the notebook `display="html"` srcdoc
 iframe inherits this. A document without the artifact (a source checkout with
 no wasm32 build) or a host CSP without `wasm-unsafe-eval` keeps failing closed.
-The comm-backed notebook widget still needs `widget(wasm_ticks=...)`.
+
+The comm-backed notebook widget (`FigureWidget`, including the graph widget)
+uses the same artifact without embedding it in widget state (#1123). When
+hosted `wasm_ticks` are not given and the kernel's install carries
+`xyg-wasm-inline.js` whose decoded bytes match its SHA-256, the widget syncs
+only an artifact digest in the private `_inline_wasm` trait (kept off `spec`
+so appends and chunked frames cannot drop it). The artifact digest is the
+SHA-256 of `"xyg-inline-wasm\0" + module digest + "\0" + classic Worker
+source`, so two XYG builds on one page that share a module but not a Worker
+never share a cache entry. A malformed or mismatched artifact yields no digest
+and the widget fails closed. `render` asks for the artifact with one
+`xyg_inline_wasm_request` custom message naming the digest and a random
+per-page nonce (`page`, 32 hex digits). The kernel replies `xyg_inline_wasm`
+with the digest and classic Worker source as JSON strings and the optimized
+module as one raw binary comm buffer: the module and all chart data cross as
+raw bytes, never base64 or JSON numbers. The browser caches the reply on the
+page global, keyed by artifact digest, so every widget model of that XYG build
+on the page shares one transfer.
+
+The nonce names one browser window context (one JavaScript global, where the
+page cache lives); a host that renders each output in its own iframe has one
+nonce, and one transfer, per output. The kernel serves the module at most once
+per page nonce per 10 s, across all widgets, and to at most 8 distinct nonces
+per 10 s kernel-wide; requests without a usable nonce share one kernel-wide
+key. The page's slot is reserved before the module send and released if the
+send raises. Widget comm messages are broadcast to every frontend connected to
+the kernel, so each module transfer and each throttled reply reaches all of
+them: with F connected frontends a transfer (including one triggered by a
+reload) costs about 1.9 MB × F. Any other request inside that window gets a
+module-less control reply `{"throttled": true, "retry_after": s}`
+(`retry_after` is a control field, not chart data, and is at least 0.001 s). A
+busy kernel answering N queued requests from one page therefore sends the
+module once, and a reload or another tab (a new nonce) is served at once. The
+client re-asks through the same model after `retry_after`, clamped to 0.25..15
+s, with 1 s for a non-numeric value; each model holds at most one pending
+re-send, and a newer throttled reply replaces it.
+
+A mount shares any request sent by any model in the last 15 s. Request times
+and retry backoff (15 s doubling to 120 s) are tracked per model, so a request
+through a dead comm never suppresses another model's own retry, and a model
+backs off once however many of its views are waiting. Any model's reply
+settles the entry and removes every model's reply listener and pending
+re-send; when a model's last waiting view is destroyed, its listener and
+re-send are removed too, and destroying a view clears its timer and waiter.
+Each widget model starts one inline tick Worker, shared by that model's views,
+because anywidget imports the client ESM once per model and Worker instances
+cannot cross module instances. Until the reply arrives the axes paint no
+ticks. anywidget drops sends silently without a live comm (a notebook whose
+saved widget state is reopened without its kernel), a kernel can die before
+replying, and a busy kernel (Run All, a long-running cell) answers late. So a
+view still waiting after 15 s dispatches one `xy:wasm_ticks_error` with code
+`XYG_WASM_ARTIFACT_PENDING` and `diagnostics.recoverable: true` (the view's
+recorded tick failure carries the same code), then keeps re-asking on its
+model's backoff until the entry settles; a later reply still attaches ticks
+and the tick state becomes `rust-wasm`. Hosts should treat that code as a
+transient wait, not a terminal failure. A reply naming no digest (the kernel
+has no matching artifact) settles the entry as failed: waiting views report
+`XYG_WASM_UNAVAILABLE` and stop, and later mounts may ask again.
+`widget(wasm_ticks=...)` still selects the hosted module Worker and never
+requests the inline artifact.
 
 Outside that embedded, checked Blob Worker, the shared client never uses eval,
 Blob/data Workers, guessed paths, a CDN, implicit asset lookup, synchronous
