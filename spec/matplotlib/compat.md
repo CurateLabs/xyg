@@ -42,7 +42,7 @@ dependency-free `triangles=` shorthand into Matplotlib's equivalent
 - **Accepted no-op:** a documented option is validated and retained without a
   visible effect; this is used only when a stable output guarantee is tested.
 - **Optional interop:** behavior accepts real Matplotlib objects only when
-  Matplotlib is installed; it is tested in the dedicated reference CI job.
+  Matplotlib is installed; it is tested in the pyplot lane of the pre-push gate.
 - **Unsupported:** the shim rejects the call or option with an actionable error
   rather than silently discarding it.
 

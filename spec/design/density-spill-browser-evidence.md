@@ -436,7 +436,7 @@ cancellation during Chromium execution, launch failure and fatal verifier
 failure. Optimized Python remains refused. No local test allocates 100M or
 forges Actions context to execute an authority workload.
 
-The existing daily control and weekly/manual main authority commands include
+The manual density workflow's control and authority commands include
 `--colored-browser-report` and `--chrome`, then run both verifiers on their
 distinct artifacts. Authority adds `--authority
 --points 100000000 --timeout 3600 --max-rss-gib 12 --max-disk-gib 4`; each verifier

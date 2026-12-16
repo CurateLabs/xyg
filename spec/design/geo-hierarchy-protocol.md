@@ -103,9 +103,8 @@ performance evidence is `../performance/geo-hierarchy-2026-10-09/README.md`;
 it is not WASM, painter or selected-state latency evidence. 1B runtime remains
 unverified; sparse cold amplification and broad-frontier fallback are explicit.
 
-The existing direct-browser WASM CI job runs this bounded native/WASM conformance
-after packaging, inside the existing Release surfaces aggregate. Merge-group
-coverage and the separate scheduled/manual massive-scale policy are unchanged.
+The WASM lane of `scripts/pre-push.sh` runs this bounded native/WASM conformance
+after packaging. CI does not run it. The separate manual massive-scale policy is unchanged.
 
 ## Selected lane authority and resource accounting
 

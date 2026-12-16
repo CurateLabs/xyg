@@ -397,8 +397,8 @@ full-family browser proof. It runs under `default-src 'none'` and same-origin
 `script-src`/`worker-src`; it is not evidence for polar, custom-font, CSS/class,
 markup, rotation, collision/layout policy, or richer annotation semantics.
 
-For the bounded #116 authored-Scene evidence track, the nightly changed-main
-job regenerates 100, 10k, 100k, and 1m point artifacts independently through
+For the bounded #116 authored-Scene evidence track, the manual CodSpeed workflow
+regenerates 100, 10k, 100k, and 1m point artifacts independently through
 the public Python and Node `Figure` APIs. It retains both manifests and
 SHA-keyed native/browser reports. Python and Node bytes must match exactly;
 Rust SVG, raster commands, and browser painter must each preserve the authored
@@ -496,7 +496,7 @@ presentation adapters. See the [binary/exactness/lifecycle contract](../design/f
 and [composition example](../../examples/vanilla-ts/filter-linked.ts).
 
 Real five-view Chromium pointer/keyboard/count/texture/context tests are in the
-existing Release surfaces command. This does not qualify automatic native
+pre-push gate. This does not qualify automatic native
 widget transport, nonlinear/nonprimary/large-offset paint, active rectangles, Worker
 chunk cancellation, real assistive hardware, 100M/≥50 FPS or competitors.
 ## Frozen temporal graph exports (WASM38)

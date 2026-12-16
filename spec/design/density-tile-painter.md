@@ -149,9 +149,8 @@ nonblank alpha/ink and pixel hashes, a mandatory adjacent crossfade, legend
 dim/restore, malformed/stale admission and disposal checks. Python and Node
 also pin the same source-body SHA256 for a deterministic shared fixture. It is a
 bounded structural proof; the dedicated 100M latency gate remains #11 work.
-The existing CI Headless render smoke step runs this tile probe after the
-general render probe, within the existing Test job and Release surfaces
-aggregate; it adds no required status or large allocation.
+The browser-smoke lane of `scripts/pre-push.sh` runs this tile probe after the
+general render probe. It adds no large allocation.
 
 The [review follow-up proof](../performance/density-tile-cache-2026-10-23/review-followup/README.md)
 adds wide-viewport admission/refusal and actual mid-fade resize pixel oracles.

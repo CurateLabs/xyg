@@ -80,9 +80,9 @@ proofs, not massive host/browser latency or1B evidence. Massive selected hierarc
 provider durability, live controller routing and massive end-to-end interaction
 remain explicit #50 gates.
 
-CI checks mechanical codec generation and executes the hierarchy host suite only
+The pre-push gate checks mechanical codec generation and executes the hierarchy host suite only
 after the fresh native core and paired packaged WASM are available. The WASM
-foundation job also runs raw hierarchy conformance against those artifacts. The
+lane also runs raw hierarchy conformance against those artifacts. The
 Node package test command includes the hierarchy and selected-hierarchy host suites and requires the same paired
 source-checkout artifacts, as do the existing native/WASM package tests. No
 pre-package native-only stage invokes the dual-artifact hierarchy suite.

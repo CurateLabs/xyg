@@ -11,12 +11,7 @@ import urllib.request
 from typing import Any
 
 _SHA = re.compile(r"[0-9a-f]{40}")
-_REQUIRED_CHECKS = {
-    "Test (Rust + Python + JS)",
-    "Direct browser Rust/WASM foundation (wasm32-unknown-unknown)",
-    "Python 3.11 floor",
-    "Release surfaces",
-}
+_REQUIRED_CHECKS = {"Release surfaces"}
 
 
 def has_existing_request(comments: Any, head: str) -> bool:

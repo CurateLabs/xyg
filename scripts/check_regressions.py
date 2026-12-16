@@ -2,12 +2,13 @@
 
 Compares a fresh benchmark run against a committed baseline
 (`benchmarks/baseline.json`) and flags regressions. Two classes of metric,
-because they behave very differently in CI:
+because they behave very differently from run to run:
 
 - **Deterministic** (wire-payload bytes, bytes/point, tier decision): pure
   functions of N and the grid — byte-identical on every machine. Gated **hard**
   with a hair of tolerance; a regression here is always a real one (the
-  screen-bounded-payload invariant broke), so CI fails.
+  screen-bounded-payload invariant broke). `scripts/pre-push.sh` gates these with
+  `--payload-only`, which needs no `--kernel` report.
 - **Timing** (kernel Mpt/s, prep ms): vary wildly across shared runners. A 2x
   move is advisory; an 8x move is a hard catastrophic-regression gate. This
   leaves room for shared-runner noise while still catching deleted fast paths,
@@ -20,6 +21,7 @@ The baseline stores only *measured values*; the gate policy lives here
     python scripts/check_regressions.py --scatter scatter.json --kernel kernel.json --transport transport.json
     python scripts/check_regressions.py ... --update-baseline   # re-bless
     python scripts/check_regressions.py ... --emit-md out.md     # regenerate table
+    python scripts/check_regressions.py ... --payload-only        # no timing metrics
 """
 
 from __future__ import annotations
@@ -108,6 +110,11 @@ def policy(metric_id: str) -> tuple[str, str, float]:
     return "min", "advisory", 0.5
 
 
+def payload_metrics(metrics: dict) -> dict:
+    """The deterministic metrics: everything that gates hard by policy."""
+    return {mid: value for mid, value in metrics.items() if policy(mid)[1] == "hard"}
+
+
 def regressed(cmp: str, base, cur, tol: float) -> bool:
     if cmp == "equals":
         return cur != base
@@ -175,7 +182,14 @@ def main() -> None:
     ap.add_argument("--transport", default=None, help="bench_transport.py --json output")
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--emit-md", default=None, help="write a current-metrics markdown table here")
+    ap.add_argument(
+        "--payload-only",
+        action="store_true",
+        help="compare only the deterministic payload metrics, never timing",
+    )
     args = ap.parse_args()
+    if args.payload_only and args.update_baseline:
+        ap.error("--payload-only would drop the timing metrics from the baseline")
 
     scatter = json.loads(Path(args.scatter).read_text()) if args.scatter else None
     kernel = json.loads(Path(args.kernel).read_text()) if args.kernel else None
@@ -207,6 +221,8 @@ def main() -> None:
     if not BASELINE.exists():
         raise SystemExit(f"no baseline at {BASELINE}; seed one with --update-baseline")
     base = json.loads(BASELINE.read_text())["metrics"]
+    if args.payload_only:
+        base, current = payload_metrics(base), payload_metrics(current)
 
     hard, advisory, rows = [], [], []
     for mid in sorted(set(base) | set(current)):

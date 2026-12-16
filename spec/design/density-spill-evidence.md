@@ -55,7 +55,7 @@ The override, prewarm and first-payload distinction are required report fields.
 The normal adaptive mapped-source base is 2048 for controls.
 
 Authority accepts **exactly 100M**, with the production threshold and adaptive
-4096 base, and requires a real scheduled/manual `refs/heads/main` Actions
+4096 base, and requires a real manually dispatched `refs/heads/main` Actions
 context plus `XYG_DENSITY_100M_AUTHORITY=1`. The guard runs before any allocation
 in both supervisor and internal worker entry points. The authority environment
 must identify Actions, event, ref, run ID, attempt and exact SHA; the source tree
@@ -149,10 +149,10 @@ ownership, count/mean errors, authority context and cleanup. Separate boundary
 tests check strict authority latency limits without allocating authority rows.
 Timeout/cancellation tests exercise the existing process-group supervisor.
 No local execution allocates more than 1M points. The existing
-`density-100m.yml` lane runs a 1M colored-spill control daily and the distinct
-100M mode only on its existing weekly/manual main trigger. Its exact-command
+`density-100m.yml` workflow is manual. Each run measures a 1M colored-spill
+control and then the distinct 100M mode, from `main`. Its exact-command
 workflow guard pins the capability, 12 GiB/4 GiB/3600s maxima, source SHA and
-artifact identity verification. PR CI runs only the 16,384-row control. Do not
+artifact identity verification. The pre-push gate runs only the 16,384-row control. Do not
 spoof authority locally or dispatch it merely to validate harness changes.
 
 ## Explicit remaining acceptance

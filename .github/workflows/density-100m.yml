@@ -1,12 +1,8 @@
 name: End-to-end density authority
 
-# The 1M control runs daily.  The real 100M authority shares its prepared
-# environment only on the weekly cron or an explicit manual main dispatch.
-# Neither measurement is CodSpeed instrumentation and neither runs on PRs.
+# Manual only, from main: the 1M control, then the real 100M authority in the
+# same prepared environment. Neither measurement is CodSpeed instrumentation.
 on:
-  schedule:
-    - cron: "31 6 * * *"
-    - cron: "43 5 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -20,7 +16,7 @@ jobs:
   density:
     name: Bounded 1M control / 100M authority
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,7 +52,7 @@ jobs:
           getconf _NPROCESSORS_ONLN
           grep -E 'MemTotal|MemAvailable' /proc/meminfo
           df -h "$GITHUB_WORKSPACE"
-      - name: Run daily 1M end-to-end control
+      - name: Run 1M end-to-end control
         run: |
           CHROME=$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')
           .venv/bin/python benchmarks/bench_density_e2e.py \
@@ -65,8 +61,7 @@ jobs:
             --output "$RUNNER_TEMP/density-e2e-control-${GITHUB_SHA}.json"
           python3 scripts/verify_density_e2e_report.py \
             "$RUNNER_TEMP/density-e2e-control-${GITHUB_SHA}.json" --sha "$GITHUB_SHA"
-      - name: Run weekly/manual 100M end-to-end authority
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 5 * * 0'
+      - name: Run 100M end-to-end authority
         env:
           XYG_DENSITY_100M_AUTHORITY: "1"
         run: |
@@ -77,7 +72,7 @@ jobs:
             --output "$RUNNER_TEMP/density-e2e-100m-${GITHUB_SHA}.json"
           python3 scripts/verify_density_e2e_report.py \
             "$RUNNER_TEMP/density-e2e-100m-${GITHUB_SHA}.json" --sha "$GITHUB_SHA"
-      - name: Run daily 1M colored spill control
+      - name: Run 1M colored spill control
         run: |
           CHROME=$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')
           .venv/bin/python benchmarks/bench_density_e2e.py --workload colored-spill \
@@ -91,8 +86,7 @@ jobs:
             "$RUNNER_TEMP/density-e2e-colored-browser-control-${GITHUB_SHA}.json" \
             --host-report "$RUNNER_TEMP/density-e2e-colored-control-${GITHUB_SHA}.json" \
             --sha "$GITHUB_SHA" --artifact-root "$GITHUB_WORKSPACE"
-      - name: Run weekly/manual 100M colored spill authority
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 5 * * 0'
+      - name: Run 100M colored spill authority
         env:
           XYG_DENSITY_100M_AUTHORITY: "1"
         run: |

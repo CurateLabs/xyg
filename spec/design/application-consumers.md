@@ -83,8 +83,8 @@ input and presentation keys; mutable charts/selection/live views must not be
 shared through global resource caching. The guide is
 [`docs/integrations/graphforge.md`](../../docs/integrations/graphforge.md#streamlit-test-and-documentation-host).
 
-The existing unconditional consumer job and Release surfaces aggregate cover
-this bounded proof; no additional job, trigger, dependency group or runtime
+The consumer-apps lane of `scripts/pre-push.sh` covers
+this bounded proof when product code or an example changes; no additional dependency group or runtime
 extra is needed. `tests/test_dependencies.py` guards package imports and
 dependencies even without Streamlit; `tests/test_streamlit_package_boundary.py`
 also scans the installed wheel for framework imports, extras and adapter paths.

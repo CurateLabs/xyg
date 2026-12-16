@@ -272,7 +272,7 @@ The WASM adapter disables `xyg-engine`'s default full `raster` feature and enabl
 its shared `frozen-raster` capability for retained graph PNG. Native full-scene
 formats remain unchanged; frozen Scene/XYPB/SVG/HTML/PNG share Rust lowering,
 and HTML uses the shipped painter. The raw module must request no ambient WebAssembly imports.
-CI verifies the resolved normal feature graph: shared `frozen-raster` and the
+The pre-push gate verifies the resolved normal feature graph: shared `frozen-raster` and the
 pinned vendored PNG are required, while full native `raster`/`default` features
 and `xyg-core` remain forbidden. It does not infer native format policy from
 the presence of PNG compression dependencies.
@@ -1358,7 +1358,7 @@ worker preparation, hydration/upload, two-frame first paint, Scene/painter
 bytes, and JS heap delta when Chromium exposes it. It asserts three grouped
 traces and stable-ID survival. Results are environmental measurements, not a
 committed win claim. The hosted Rust benchmark isolates typed-series conversion
-at 100, 10k, 100k, and 1M records. The existing changed-main nightly/manual
+at 100, 10k, 100k, and 1M records. The manual
 CodSpeed workflow runs those simulation rows and a separate strict-CSP Chromium
 job at the same four sizes. The browser job validates the zero-record-visit
 contract and copy/memory metrics, then uploads SHA-keyed raw JSON. It is not PR
@@ -1366,14 +1366,14 @@ CI. This slice makes no startup, throughput, memory, bundle-size, or
 competitive-win claim before a hosted artifact is available; raw local timings
 are not performance evidence.
 
-The same changed-main browser-evidence job also runs the self-contained
+The same browser-evidence job also runs the self-contained
 strict-CSP density ChartView journey at 100, 10k, 100k, and 1m points. Its
 SHA-keyed `hosted-density-browser-<sha>.json` records browser first paint,
 newest-viewport supersession, cancellation, malformed/resource/trap recovery,
 disposal, typed `XYAO` payload bytes, Rust copy/memory counters, and an actual
 home-viewport canvas comparison. `verify_inline_density_benchmark.py` rejects
-absent or placeholder rows. This remains nightly/manual-only evidence, never
-PR CI or a CodSpeed simulation claim.
+absent or placeholder rows. This remains manual-only evidence, never
+a pre-push gate or a CodSpeed simulation claim.
 
 ## M2 #59 disposition and follow-up work
 

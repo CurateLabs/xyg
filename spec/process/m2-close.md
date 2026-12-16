@@ -86,8 +86,8 @@ keep-host inventories for Python (~80 files) and Node (~30 files) in
 `browser-scene-migration` entry: `49_wasm_ticks.ts` is a thin all-axis
 Rust/WASM adapter, while `30_ticks.ts` is presentation-only. Reproduce with
 `make check-host-parity` (or
-`python3 scripts/audit_host_parity_landing.py`); CI runs the same orchestrator in
-the `test` job after `uv sync`.
+`python3 scripts/audit_host_parity_landing.py`); the pre-push gate runs the same
+orchestrator in its Node and parity lane.
 
 The #858 inventory parses calls through imported Python `_native` / `kernels`
 boundaries and Node `native.js` / `sceneBulkNative.js` boundaries, but #874's
@@ -100,7 +100,7 @@ the versioned default-palette byte contract, all admitted public marks, and the
 payload/Scene/static/LOD/density/append journeys through generated ctypes and
 Koffi trace hooks. Existing differential
 assertions remain the output oracle; the deterministic exact-commit report is
-written to `target/host-delegation-report.json` and uploaded by CI. New
+written to `target/host-delegation-report.json`. New
 keep-host tags still require file-specific code/spec evidence under the
 ownership contributor rule; the policy's canned rationale is not evidence.
 

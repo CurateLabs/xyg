@@ -117,6 +117,14 @@ python3 scripts/bench_scatter_native.py --render   # XYG scatter, no deps
 uv run python scripts/bench_vs.py     # three-way vs plotly/matplotlib (needs both)
 ```
 
+Tests run locally, before the push. CI runs only `make check-static`, so nothing on
+CI repeats them. Install the hooks once with `make hooks`; `git push` then runs
+`scripts/pre-push.sh`, which picks its lanes from the changed paths. Run `make
+pre-push` (or `make pre-push ARGS=--all`) ahead of the push: a Rust or Python change
+can take more than an hour, and a tree that passed is recorded. Never use `git push
+--no-verify` to get past a failure. A new check belongs in a lane of that script;
+see `spec/design/build-ci.md`.
+
 Before every commit or push, run the repository hooks and Ruff checks across the
 full worktree. Do not commit if any of these commands fails:
 
@@ -146,16 +154,17 @@ the requirement. Re-review material changes made after the reviewed diff.
 versioned at `.github/merge-queue-ruleset.json`; its queue settings must stay
 compatible with the required `Release surfaces` status check in branch
 protection. The CI workflow handles both `pull_request` and `merge_group`
-events, and merge-group checks are not canceled by concurrency control.
+events, and merge-group checks are not canceled by concurrency control. It runs
+static checks only: a green check does not show that the tests passed.
 
 Contributors should use **Merge when ready** / add the pull request to the
 queue after review and required checks pass. Do not merge directly or bypass
 the queue for routine changes. If changing CI, preserve the `merge_group`
-trigger and verify the queue gate with `make check-ci`.
+trigger and the job name `Release surfaces`; nothing checks them for you.
 
 `abi_smoke`, `render_smoke_nonumpy`, and `append_stream_smoke` need neither
 numpy nor PyPI — they verify the Python↔Rust ABI and the render client
-directly, and run first in CI.
+directly. The pre-push gate runs them.
 
 Never credit Claude in git history: no Claude author or committer identity,
 no `Co-Authored-By: Claude` trailers, no AI attribution in commit messages,

@@ -7,8 +7,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts.classify_release_surface import classify
-from scripts.verify_ci_workflow import _job_blocks, _named_step_blocks, validate_workflow
 from scripts.verify_graph_notebook_report import ABI_VERSION, verify
 
 
@@ -65,34 +63,6 @@ def test_completed_only_input_is_not_unfinished_layout_proof():
     for action in report["events"]["actions"]:
         action["step"] = "300"
     assert verify(report)
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "node scripts/graph_notebook_progressive_smoke.mjs",
-        "node --test js/test/graph-host-transport.test.mjs",
-    ],
-)
-def test_notebook_changes_select_release_surfaces_and_smoke_is_required(tmp_path, command):
-    for path in (
-        "tests/notebook_graph_progressive.ipynb",
-        "scripts/graph_notebook_progressive_smoke.mjs",
-        "python/xyg/_graph_widget.py",
-    ):
-        assert classify([path])
-    workflow = Path(".github/workflows/ci.yml").read_text()
-    broken = tmp_path / "ci.yml"
-    broken.write_text(
-        workflow.replace(
-            "          " + command,
-            "          echo skipped-notebook",
-        )
-    )
-    assert any(
-        "Progressive graph notebook journey" in error or "bounded real notebook" in error
-        for error in validate_workflow(broken)
-    )
 
 
 def test_earlier_clicks_cannot_satisfy_final_pointer_proof():
@@ -330,15 +300,6 @@ def test_routed_identity_oracle_rejects_substantive_mutations(mutation):
     assert verify(report, require_routed=True)
 
 
-def test_normal_ci_cannot_drop_current_routed_identity_requirement(tmp_path):
-    workflow = Path(".github/workflows/ci.yml").read_text()
-    command = '.venv/bin/python scripts/verify_graph_notebook_report.py "$RUNNER_TEMP/graph-notebook.json" --require-routed'
-    assert workflow.count(command) == 1
-    broken = tmp_path / "ci.yml"
-    broken.write_text(workflow.replace(command, command.removesuffix(" --require-routed")))
-    assert any("bounded real notebook" in error for error in validate_workflow(broken))
-
-
 def frontend_journey(kind):
     report = routed_journey()
     if kind == "notebook7":
@@ -397,53 +358,6 @@ def test_notebook7_report_cannot_relabel_another_frontend(field, value):
     report = frontend_journey("notebook7")
     report["frontend"][field] = value
     assert verify(report, require_routed=True, expected_frontend="notebook7")
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        'uv venv --python .venv/bin/python "$RUNNER_TEMP/graph-notebook7-env"',
-        'uv pip install --python "$RUNNER_TEMP/graph-notebook7-env/bin/python" notebook==7.5.8 jupyterlab==4.5.11 ipykernel==7.4.0 anywidget==0.11.0 numpy==2.4.6 pillow==13.0.0 pytest==9.2.0',
-        'export XYG_GRAPH_JUPYTER="$RUNNER_TEMP/graph-notebook7-env/bin/jupyter-notebook"',
-        "node scripts/graph_notebook_progressive_smoke.mjs --frontend notebook7",
-        '.venv/bin/python scripts/verify_graph_notebook_report.py "$RUNNER_TEMP/graph-notebook7.json" --require-routed --frontend notebook7',
-    ],
-)
-def test_notebook7_gate_cannot_skip_install_execution_or_real_frontend_verifier(tmp_path, command):
-    workflow = Path(".github/workflows/ci.yml").read_text()
-    steps = _named_step_blocks(_job_blocks(workflow)["test"])
-    step = steps["Notebook 7 graph journey"]
-    regions = steps["Notebook 7 graph regions"]
-    assert step.count(command) == 1
-    replacement = step.replace("          " + command, "          echo missing-notebook7")
-    assert replacement != step
-    broken = tmp_path / "ci.yml"
-    broken.write_text(workflow.replace(step, replacement))
-    assert (
-        _named_step_blocks(_job_blocks(broken.read_text())["test"])["Notebook 7 graph regions"]
-        == regions
-    )
-    assert any("Notebook7" in error for error in validate_workflow(broken))
-
-
-@pytest.mark.parametrize("step_name", ["Notebook 7 graph journey", "Notebook 7 graph regions"])
-def test_each_notebook7_step_requires_its_own_shared_launcher(tmp_path, step_name):
-    workflow = Path(".github/workflows/ci.yml").read_text()
-    steps = _named_step_blocks(_job_blocks(workflow)["test"])
-    command = 'export XYG_GRAPH_JUPYTER="$RUNNER_TEMP/graph-notebook7-env/bin/jupyter-notebook"'
-    assert all(
-        steps[name].count(command) == 1
-        for name in ("Notebook 7 graph journey", "Notebook 7 graph regions")
-    )
-    step = steps[step_name]
-    broken = tmp_path / "ci.yml"
-    broken.write_text(workflow.replace(step, step.replace(command, "echo missing-launcher")))
-    errors = validate_workflow(broken)
-    assert any(step_name in error for error in errors)
-    other = (
-        "Notebook 7 graph regions" if step_name.endswith("journey") else "Notebook 7 graph journey"
-    )
-    assert not any(other in error for error in errors)
 
 
 @pytest.mark.parametrize(

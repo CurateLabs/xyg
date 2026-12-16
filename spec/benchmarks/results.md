@@ -55,15 +55,15 @@ The xy-only arm also runs with no dependencies via
 
 ## Direct-browser WASM Scene evidence
 
-The changed-main nightly/manual CodSpeed workflow owns the hosted #118 and #116
-browser evidence paths; it does not run for pull requests. Rust simulation rows
+The manual CodSpeed workflow owns the hosted #118 and #116 browser evidence paths;
+nothing schedules it and it does not run for pull requests. Rust simulation rows
 cover 100, 10k, 100k, and 1M-record XYTS v2 expansion. A separate strict-CSP
 Chromium job measures those sizes both through `renderWasmChart` and through
 deterministic public-Python-authored canonical Scenes containing chart chrome, a
 legend, colorbar ticks/minors, and a bounded callout label background. The
 latter records worker preparation, painter hydration/upload, first paint,
 Scene/painter bytes, Rust staging-copy counters, arena/WASM-memory high-water,
-and semantic DOM assertions. Each nightly or manual run uploads its unmodified
+and semantic DOM assertions. Each run uploads its unmodified
 validated JSON as `authored-scene-browser-<git-sha>.json`, tied to the exact
 source revision and runner rather than copied into an environment-free headline
 table.
@@ -443,9 +443,9 @@ aggregated, uploaded, rendered, refined, or torn down. Likewise, the hosted
 strict-CSP browser ladders above stop at 1M and must not be cited as 100M
 execution evidence.
 
-`benchmarks/bench_density_e2e.py` is now the distinct end-to-end authority. PR
-CI executes its complete native/browser contract at 250k, the main-only daily
-lane retains a 1M control, and the weekly/manual main lane produces the real
+`benchmarks/bench_density_e2e.py` is now the distinct end-to-end authority. The
+pre-push gate executes its complete native/browser contract at 250k, and the manual
+main-only workflow runs a 1M control and then produces the real
 100M SHA-keyed raw artifact `density-e2e-100m-<git-sha>.json`. No 100M result is
 checked in or claimed here yet: publication requires a successful raw artifact
 that passes `scripts/verify_density_e2e_report.py`, including measured
@@ -644,7 +644,7 @@ value so short probes cannot masquerade as the configured budget run. The report
 also declares `tooltip_sample_count`, and eligible rows must report that exact
 `tooltip_visible_samples` count so a tooltip that appears once and then flickers
 away fails verification.
-`bench_dashboard.py` attempts 10/20/50/60 mixed dashboards in CI, admits each
+`bench_dashboard.py` attempts 10/20/50/60 mixed dashboards, admits each
 chart's primary ticks through the hosted packaged Rust/WASM pair, and reports payload
 prep, navigation readiness, per-chart setup/first-draw p50/p95/max, load/first-pick/final
 shader compile and program-link counts, advisory startup long tasks, JS heap,
@@ -910,10 +910,8 @@ so their TTFR = build + render.
 
 This closes the biggest fairness gap: previously xy' number excluded the
 WebGL draw while the HTML libraries' numbers excluded the browser entirely — both
-stopped before pixels existed. The CI `benchmark` job now runs the TTFR pass
-(capped at 100k points, since each row launches a browser) and the numbers land
-in `docs/benchmark_ci.md`, which is not committed — CI regenerates it each run
-and uploads it as the `benchmark-report` artifact. Locally, xy'
+stopped before pixels existed. Run the TTFR pass by hand (cap it at 100k points,
+since each row launches a browser). Locally, xy'
 standalone-export TTFR under software GL (SwiftShader) is ~180 ms for a density
 page; on real GPU hardware it is lower.
 
@@ -1189,9 +1187,9 @@ comparison—not a same-render-target speedup claim.
 > capped by the number of chunks. All paths are bitwise-deterministic; see
 > `crates/xyg-engine/src/kernels.rs`.
 > On a 4-core runner the 10M `bin_2d`/`histogram`/`m4` costs drop ~3–4× vs the
-> single-threaded figures here; CI regenerates the live numbers into
-> `benchmark_ci.md` each run. These committed rows stay as the conservative
-> single-threaded floor until refreshed from a CI artifact.
+> single-threaded figures here; no CI run regenerates them. These
+> committed rows stay as the conservative single-threaded floor until a manual run
+> refreshes them.
 
 A focused 200,000-row zone-map crossover diagnostic on 2026-07-12 measured
 **0.269 ms serial → 0.133 ms parallel (2.02×)**, with p95 improving from
@@ -1251,30 +1249,26 @@ comparative).
 
 The harness also has `--fresh-venv`, which installs each requested target into
 an isolated `uv` environment and reports total site-packages bytes, file count,
-transitive distribution count, install time, and cold import. CI runs this mode
+transitive distribution count, install time, and cold import. Run this mode
 for xy and Plotly alongside the faster distribution-only table above.
 
-### Regression gate (auto-generated, CI-enforced)
+### Regression gate
 
-`scripts/check_regressions.py` runs every CI build against a committed baseline
-(`benchmarks/baseline.json`) and splits metrics by how they behave on shared
-runners:
+`scripts/check_regressions.py` compares fresh reports with a committed baseline
+(`benchmarks/baseline.json`) and splits metrics by how they behave from run to run:
 
 - **Deterministic** — wire-payload bytes, bytes/point, and the density/direct
   tier decision are pure functions of N and the grid, byte-identical on every
   machine. These gate **hard**: a regression (the screen-bounded-payload
-  invariant breaking, or a tier flipping) **fails CI**.
-- **Timing** — kernel throughput / elapsed ms vary with the runner, so they're
-  **advisory**: surfaced as a `::warning::` and only flagged past a 2× band, so
-  a real algorithmic regression (e.g. losing the parallel path) is loud while
-  noise never breaks the build.
+  invariant breaking, or a tier flipping) **blocks the push**, through the benchmark
+  harness lane of `scripts/pre-push.sh`, which passes `--payload-only`.
+- **Timing** — kernel throughput / elapsed ms vary with the machine, so nothing
+  gates them before a push. Run the script by hand, without `--payload-only`, on an
+  idle machine: it warns past a 2× band and fails past 8×.
 
 The current metric table is regenerated (never hand-typed) into
-[`spec/benchmarks/metrics.md`](metrics.md). CI uploads that table plus
-the raw `scatter.json`, `kernel.json`, and `transport.json` inputs as the
-`regression-benchmark-report` artifact, even when the hard regression gate
-fails. Re-bless the baseline from a CI run with
-`check_regressions.py --update-baseline`.
+[`spec/benchmarks/metrics.md`](metrics.md) with `--emit-md`. Re-bless the baseline
+from a full run of all three harnesses with `check_regressions.py --update-baseline`.
 
 ### Transport loopback
 
@@ -1288,8 +1282,8 @@ Chromium probe that fetches and decodes both formats from the same loopback
 server, waiting for the next animation frame after each decode. That probe does
 not claim request-to-pixels or GPU-upload latency.
 
-CI runs it at 1e6 points with `--require-browser`, verifies it, and passes
-`--transport transport.json` to `check_regressions.py`. Its `transport.*`
+The pre-push gate runs it at 1e6 points with `--require-browser`, verifies it, and passes
+`--transport` to `check_regressions.py`. Its `transport.*`
 metrics gate **hard**: `wire_bytes`, `gzip_bytes`, and `wire_to_payload_ratio`
 are deterministic, and `transmissions` is gated at zero tolerance.
 

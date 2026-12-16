@@ -3,8 +3,7 @@
 **Status:** methodology spec. Extends the shipped harness (`benchmarks/
 bench_vs.py` adapters, `categories.py` registry, `_browser.py` chart-ready
 TTFR probe, `bench_scatter_native.py`, `bench_transport.py`, the CodSpeed simulation
-modules under `benchmarks/test_codspeed_*.py`, CI `benchmark` job feeding
-`docs/benchmark_ci.md`). Written to survive a hostile Hacker News thread: every
+modules under `benchmarks/test_codspeed_*.py`). Written to survive a hostile Hacker News thread: every
 number is mode-scoped, reproducible, oracle-checked, and the cases we *lose*
 are published.
 
@@ -138,8 +137,8 @@ reported).
 
 ## 4. Environment & disclosure protocol
 
-- **Two tiers of numbers:** (a) CI numbers — pinned Blacksmith
-  `blacksmith-4vcpu-ubuntu-2404` runner image,
+- **Two tiers of numbers:** (a) CI numbers — pinned groundbox
+  `groundbox-4vcpu-ubuntu-2404` runner image,
   SwiftShader software GL; reproducible from the repo workflow, labeled
   "CI (software GL)"; (b) reference-hardware numbers — one pinned desktop
   spec (documented CPU/GPU/driver/browser build), labeled as such. Never mix
@@ -160,8 +159,8 @@ reported).
   header. Git dirty state is tri-state and exit-status aware: empty successful
   `git status --porcelain` is `false`, non-empty success is `true`, and command
   failure is `null`; publication gates require the unambiguous `false` value.
-  `benchmark.json` (emitted by the CI `benchmark` job) is the canonical
-  artifact; `docs/benchmark_ci.md` is rendered from it and
+  `benchmark.json` (the `--json` output of `bench_vs.py`) is the canonical
+  artifact, and
   `spec/benchmarks/metrics.md` is emitted by `scripts/check_regressions.py
   --emit-md`. `spec/benchmarks/results.md` is hand-maintained and must only quote rows
   present in those artifacts — numbers in prose that don't exist in the
@@ -202,7 +201,7 @@ reported).
    `benchmarks/bench_2d_charts.py` stays the Plotly/Seaborn chart-to-pixels
    comparison.
 7. `dashboard_scale`: `benchmarks/bench_dashboard.py` attempts 10/20/50/60 mixed
-   charts in CI, serves the packaged Rust/WASM tick pair beside the page, waits
+   charts, serves the packaged Rust/WASM tick pair beside the page, waits
    for admitted primary axes on every successfully created chart, checks every
    canvas initially and while scrolling, and records
    payload prep, navigation readiness, per-chart setup/first-draw p50/p95/max, load and
@@ -271,9 +270,8 @@ make its own gate easier.
 
 ## 7. Regression-gate inputs
 
-The regression-gate step lives in the `test` job of `.github/workflows/ci.yml`,
-which carries no `continue-on-error`. It runs three harnesses and feeds all
-three to `scripts/check_regressions.py`:
+`scripts/check_regressions.py` compares three reports with
+`benchmarks/baseline.json`:
 
 | Input | Harness | Artifact |
 |---|---|---|
@@ -281,15 +279,20 @@ three to `scripts/check_regressions.py`:
 | kernel | `scripts/bench_native.py --sizes 1e6,1e7` | `kernel.json` |
 | transport | `benchmarks/bench_transport.py --n 1e6 --reps 15 --browser-reps 12 --chromium <playwright chromium> --require-browser` | `transport.json` |
 
+The "benchmark harness" lane of `scripts/pre-push.sh` runs the scatter and transport
+harnesses and compares their payload bytes and tiers with `--payload-only`. These
+are the same on every machine, so any growth blocks the push. Timing is not
+compared before a push. To compare timing, run all three harnesses on an idle
+machine and call the script without `--payload-only`.
+
 Each artifact is schema-checked by `scripts/verify_benchmark_report.py`
 (`--kind scatter-native`, `kernel-native`, `transport-loopback`) before the gate
 reads it, and `check_regressions.py` independently rejects a transport input
 whose `measurement_scope` is not `loopback-channel-transport-diagnostic` — a
-different harness cannot be substituted for the third input. The same run
-emits `spec/benchmarks/metrics.md` via `--emit-md`.
+different harness cannot be substituted for the third input. `--emit-md
+spec/benchmarks/metrics.md` regenerates the metrics table.
 
-`bench_transport.py` is the third input and the only one whose CI invocation
-hard-gates a browser:
+`bench_transport.py` is the third input and the only one that requires a browser:
 
 - **Fixture.** A scatter `Figure` over `n` points (`numpy.random.default_rng(42)`,
   uniform x, normal y) plus one `density_view` message. The CLI rejects
@@ -308,7 +311,7 @@ hard-gates a browser:
   discarded); and an optional Chromium probe that fetches both endpoints,
   decodes with the shipped JS `decodeFrame`, and awaits the next animation
   frame. `--require-browser` makes a skipped or failed probe a nonzero exit, so
-  the browser arm is not silently optional in CI.
+  the browser arm is not silently optional.
 - **Append diagnostics.** Widget binary transmission count and bytes (measured
   with `FigureWidget._send` stubbed) plus the wire cost an unaffected second
   trace adds to a single-trace append.
@@ -319,58 +322,39 @@ Only deterministic byte counts reach the gate. `flatten()` lifts `wire_bytes`,
 prefixed `transport.`. Every one of the 11 gates **hard** under `policy()` —
 byte counts and the ratio at 2% tolerance, `widget_binary_transmissions` at zero
 tolerance. The harness's measured timings (encode p50/p95, HTTP p50/p95, browser
-request-to-next-frame, JS heap delta) are reported and uploaded but deliberately
-ungated: they are wall-clock numbers from a shared runner, and §4's warm/cold
-and tier discipline applies to them rather than a threshold.
+request-to-next-frame, JS heap delta) are reported but deliberately ungated: §4's
+warm/cold and tier discipline applies to them rather than a threshold.
 
 ## 8. CodSpeed simulation modules
 
-**Benchmark assertions gate pull requests (#1008).** Benchmark bodies carry correctness
+**Benchmark assertions gate the push (#1008).** Benchmark bodies carry correctness
 assertions and policy oracles (for example the painter fragment limit in
-`crates/xyg-engine/benches/kernels.rs`), but the CodSpeed workflow below is scheduled, so an
-intentional policy change (#945, #897, #901) could leave a stale oracle with green PR CI until the
-next nightly run (#1007). The hard `test` job therefore also executes every benchmark body once,
-without timing or instrumentation: `cargo bench -p xyg-engine --bench kernels -- --test`,
+`crates/xyg-engine/benches/kernels.rs`), so an intentional policy change (#945, #897, #901) can
+leave a stale oracle (#1007). `make check-bench-oracles` executes every benchmark body once, without
+timing or instrumentation: `cargo bench -p xyg-engine --bench kernels -- --test`,
 `cargo bench -p xyg-wasm --bench aggregate -- --test`, and
 `cargo bench -p xyg-wasm --bench typed_series -- --test` (divan `--test` runs each body once with its
 assertions), then `pytest benchmarks/test_codspeed_*.py -q` WITHOUT `--codspeed` (pytest-codspeed
-runs each body once; the locked environment includes the `codspeed` group). `scripts/verify_ci_workflow.py`
-fails when any of these four commands is missing, commented, echoed, or failure-suppressed.
-These are the final two steps of the `test` job: they stay hard, but a stale oracle fails visibly
-without skipping the other `test` results ahead of them (the checker enforces the position).
-`make check-bench-oracles` runs the same four commands locally (needs
-`uv sync --group dev --group codspeed`). Timings stay scheduled; only the
-assertions run before merge.
+runs each body once). The pre-push gate runs it with the full Python suite. It needs
+`uv sync --group dev --group codspeed`.
 
-**Methodology producers and report contract gate merge groups and pull requests (#1005/#1008).**
-`benchmark_methodology` and `benchmark` are post-merge evidence (push/dispatch), so a broken
-`bench_workflows.py`, `bench_line.py`, `bench_install.py`, or report shape could otherwise land and
-fail only on `main`. The hard `test` job therefore runs the step `Benchmark methodology contract
-(smallest sizes, report verified)`: `bench_workflows.py --profile smoke --reps 1`, `bench_line.py
---sizes 1e4,1e5`, and `bench_install.py --packages xyg`, each followed by `scripts/verify_benchmark_report.py`
+**The report contracts gate the push too (#1005/#1008).** The "benchmark harness" lane runs
+`bench_workflows.py --profile smoke --reps 1`, `bench_line.py --sizes 1e4,1e5`, and
+`bench_install.py --packages xyg`, each followed by `scripts/verify_benchmark_report.py`
 with its `--kind` (`workflow-native`, `line-decimation`, `install-footprint`). No timing is compared and no
-competitor is installed. Merge and cross-library verification of fixtures stays in
-`tests/test_merge_benchmark_reports.py` and `tests/test_verify_benchmark_report.py` (run by the
-`test` job's full pytest); the browser-driven interaction and dashboard reports, the cross-library
-matrix, and every timing comparison remain post-merge. The step is verifier-enforced and
-`tests/test_release_surface_gate.py::test_broken_benchmark_report_fails_the_aggregate_before_merge`
-executes it with a tampered report to show `test` and therefore `Release surfaces` fail on
-`merge_group` and `pull_request`.
+competitor is installed. The cross-library matrix and every timing comparison run by hand, with
+`benchmark-refresh.yml` or the commands in `benchmarks/README.md`.
 
-`.github/workflows/codspeed.yml` runs nightly on the latest `main` commit and
-allows an on-demand manual run from `main`; it does not run for pull requests
-or pushes. A
-fail-closed, Actions-API-backed gate skips the expensive macro runner when that
-exact `main` SHA already has a successful scheduled/manual result. Manual runs
-on `main` intentionally bypass that unchanged-SHA skip, while dispatches from
-other refs fail closed rather than benchmarking an unverified ref.
-Concurrency admits only the newest main run. The workflow runs
+`.github/workflows/codspeed.yml` runs only when someone dispatches it from `main`.
+Nothing schedules it, so the CodSpeed trend has a point only where someone asked for
+one. Dispatches from other refs do nothing. Concurrency admits only the newest main
+run. The workflow runs
 `cargo codspeed run --bench kernels` and
 `pytest benchmarks/test_codspeed_*.py --codspeed` under `CodSpeedHQ/action` in
 `simulation` mode on CodSpeed's dedicated `codspeed-macro` bare-metal runner,
 after asserting `xyg.kernels.BACKEND == "native"`. The dedicated runner keeps
 base and head measurements on one stable runtime instead of comparing mixed
-Blacksmith CPU generations. The job
+shared-runner CPU generations. The job
 authenticates to CodSpeed over OIDC (`id-token: write`); it does not read a
 `CODSPEED_TOKEN` repository secret. Simulation counts instructions rather than
 wall time, so browser, install, and cross-library process benchmarks stay out of
@@ -412,8 +396,8 @@ WASM memory high-water at the same sizes. The same report also contains four
 public-Python-authored canonical Scene rows at those sizes, measuring worker
 preparation, painter hydration/upload, first paint, Scene/painter payload bytes,
 copy and memory high-water, and required legend, colorbar, and annotation
-semantics. The rows run only in the changed-main nightly (or a manual dispatch)
-CodSpeed workflow and are not a per-PR gate. That workflow builds the exact
+semantics. The rows run only in the manual CodSpeed workflow and are not a
+pre-push gate. That workflow builds the exact
 direct-WASM artifact and runs `node benchmarks/bench_wasm_scene.mjs` under the
 harness's local-only strict CSP. `scripts/verify_wasm_scene_benchmark.py`
 requires all eight canonical rows, finite non-negative timing/copy/memory/payload
@@ -441,7 +425,7 @@ far below the packed-symbols row that builds the output. Local wall clock at
 3 ms), whose run discovery stops at run 1,025. These rows are
 performance evidence; correctness is pinned by the Rust, Python, Node, and
 strict-CSP Worker admission tests in
-[browser-wasm.md](../design/browser-wasm.md) "Painter admission". CI uploads the raw report as
+[browser-wasm.md](../design/browser-wasm.md) "Painter admission". The workflow uploads the raw report as
 `authored-scene-browser-<git-sha>.json`; reproduce it locally with:
 
 ```bash
@@ -453,7 +437,7 @@ node benchmarks/bench_wasm_scene.mjs > typed-series-browser-local.json
 python3 scripts/verify_wasm_scene_benchmark.py typed-series-browser-local.json
 ```
 
-The same changed-main/manual job emits a second SHA-keyed
+The same job emits a second SHA-keyed
 `hosted-density-browser-<git-sha>.json`. It uses a real `file:` standalone
 document under the production strict CSP and rejects a missing 100/10k/100k/1m
 ladder, blank first paint, stale supersession result, missing typed payload or
@@ -462,7 +446,7 @@ it with `uv run python scripts/inline_density_file_benchmark.py --output
 hosted-density-browser-local.json` followed by `uv run python
 scripts/verify_inline_density_benchmark.py hosted-density-browser-local.json`.
 
-The same main-only/manual lane emits
+The same main-only job emits
 `hosted-stream-density-browser-<git-sha>.json`: strict-CSP loopback-hosted
 evidence for the explicit replay-enabled ChartView route. The Python harness
 emits `build_payload_split(wasm_source=True)`, ChartView retains canonical f64 source, and the
@@ -471,7 +455,7 @@ packaged module Worker streams bounded `XYAS` chunks before returning typed
 cancellation/supersession, resource refusal, trap recovery, disposal, no
 kernel `density_view`, source/payload/raster, and Rust copy/arena/memory
 counters. This is wall-clock lifecycle evidence, not a CodSpeed simulation and
-never PR CI. Reproduce with `uv run python
+never a pre-push gate. Reproduce with `uv run python
 scripts/stream_density_browser_benchmark.py --output
 hosted-stream-density-browser-local.json`, then `python3
 scripts/verify_stream_density_browser_benchmark.py
@@ -595,11 +579,10 @@ maximum simultaneous process count, and the worker's `VmHWM`; verification
 requires a sampled Chromium descendant and treats that worker high-water mark
 as a floor for the aggregate process-tree peak.
 
-Cost policy lives in `.github/workflows/density-100m.yml`: the full journey at
-1M is the daily control; exactly 100M runs only on the weekly cron or manual
-dispatch, and the whole job is locked to `refs/heads/main`. The harness also
-requires an explicit authority capability and refuses 100M elsewhere. PR CI
-runs the same browser/native route at 250k, sufficient to validate routing,
+Cost policy lives in `.github/workflows/density-100m.yml`: it runs only by manual
+dispatch from `refs/heads/main`, with the 1M control and then exactly 100M. The
+harness also requires an explicit authority capability and refuses 100M elsewhere.
+The pre-push gate runs the same browser/native route at 250k, sufficient to validate routing,
 buffer classes, payload ceilings, determinism, schema, limits, and teardown;
 it never runs 100M and never invokes hosted CodSpeed. Reproduce a control
 after building the native core and client with:
@@ -613,7 +596,7 @@ python3 scripts/verify_density_e2e_report.py density-e2e-control.json \
 ```
 
 The 100M command adds `--points 100000000 --authority` and is intentionally
-valid only in the scheduled/manual main environment. A failed, timed-out, or
+valid only in that workflow's main environment. A failed, timed-out, or
 cancelled worker is killed as one process group; the supervisor still removes
 the mmap/cache tree and emits a failed raw report when it remains able to do
 so. Worker reports are atomically replaced; the outer supervisor owns temp-tree
@@ -824,7 +807,7 @@ raster opcodes, failing the setup if data lines or rectangles disappear.
 Run them through the repository CodSpeed harness; hosted CodSpeed remains the
 performance authority.
 
-## 9. Shim gates and CI coverage
+## 9. Shim gates and their coverage
 
 Two `make` targets bound the `xyg.pyplot` shim from opposite sides. Both appear
 in the focused-gate table of `spec/process/production-readiness.md`.
@@ -835,7 +818,7 @@ in the focused-gate table of `spec/process/production-readiness.md`.
   invariants: theme/axis components come from the component cache instead of
   being rebuilt, and ordinary bar probes avoid materializing full geometry.
   Sub-millisecond wall-clock comparisons do not run as blocking pytest tests
-  because shared-runner jitter overwhelms their useful margin.
+  because machine jitter overwhelms their useful margin.
 - **`make check-pyplot-speed`** → `benchmarks/bench_pyplot_vs_matplotlib.py
   --profile standard --reps 21 --warmups 3 --target-speedup 10 --require-target`
   (needs Matplotlib from the pinned benchmark environment). The *absolute*
@@ -852,36 +835,23 @@ The CodSpeed pyplot pairs of §8 track the same promise continuously, so a
 structural regression surfaces attributed to the `*_pyplot` arm instead of as an
 unexplained engine slowdown.
 
-**CI coverage, verified against `.github/workflows/ci.yml`.** The jobs carrying
-no `continue-on-error` are `matplotlib_reference`, `test`, `browser_conformance`,
-`python_floor`, `sdist`, `wheels`, and `install_without_rust`; only
-`benchmark_vs`, `benchmark_methodology`, and `benchmark` are non-blocking.
-`matplotlib_reference` is **not** absent from the Release-Blocking Gates table in
-`spec/process/production-readiness.md`: it is the "Matplotlib reference" row, whose
-evidence column names exactly the job's two halves,
-`python scripts/sync_matplotlib_compat.py --check` and `pytest tests/pyplot`.
-What the job adds beyond that row's wording is the pin and the environment — it
-installs `matplotlib==3.11.0` into a fresh uv venv and asserts the resolved
-version before checking the reviewed snapshot, then runs the **entire**
+**Coverage.** The "pyplot against Matplotlib" lane of `scripts/pre-push.sh` installs
+`matplotlib==3.11.0` into a fresh uv venv and asserts the resolved version. It checks the
+reviewed snapshot with `scripts/sync_matplotlib_compat.py --check`, then runs the **entire**
 `tests/pyplot` suite (`pytest -q -rs tests/pyplot`, `MPLBACKEND=Agg`) rather than a file
-list (#1035). The `Test (Rust + Python + JS)` job installs no matplotlib and skips every
-matplotlib-dependent pyplot test, so this lane is the only gate for them: a failing or
-newly added matplotlib-dependent pyplot test blocks the merge through `Release surfaces`.
-Measured runtime is about 3.5 minutes serial (1,240 passed, `-rs` lists the skips), so the job has
-a 30-minute ceiling and no parallelization. Skips are optional-dependency skips (pandas) and
-browser probes when no Chromium is present. The lane is also a `wasm_assets` consumer
-(`needs`, download, build the client, verify): the pyplot browser probes need the packaged WASM tick
-assets, and running without them failed `test_browser_keeps_connector_outside_axes_when_target_is_inside`
-with `missing packaged tick asset ... xyg-wasm.wasm`.
+list (#1035). The main Python environment installs no matplotlib and skips every
+matplotlib-dependent pyplot test, so this lane is the only gate for them. It takes about
+3.5 minutes (1,240 passed, `-rs` lists the skips). Skips are optional-dependency skips
+(pandas). The pyplot browser probes need the packaged WASM tick assets, which the gate
+builds first.
 
-The real coverage gap is narrower and is on the speed side: no workflow invokes
-`bench_pyplot_vs_matplotlib.py`. The per-family 10x PNG target is therefore
-enforced by `make check-pyplot-speed` locally and watched by the CodSpeed pyplot
-rows' trend, but no blocking CI job asserts it.
+The real coverage gap is on the speed side: no workflow and no gate invokes
+`bench_pyplot_vs_matplotlib.py`. The per-family 10x PNG target is enforced only by
+`make check-pyplot-speed`, run by hand.
 
 ## 10. Chunked-column larger-than-RAM evidence (#110)
 
-The committed nightly-only row opens a sparse `XYGC` fixture whose logical
+The committed CodSpeed-only row opens a sparse `XYGC` fixture whose logical
 canonical bytes exceed available RAM, records peak RSS before/after open and a
 sequence of narrow viewport reads, and reports first-result latency, navigation
 latency, candidate/read chunks, and bytes read. It must assert that peak RSS is
@@ -889,8 +859,8 @@ bounded by `read_budget + 2 * output_bytes + 32 MiB`, not by artifact size, and
 compare every returned row with a streaming full-scan oracle. A navigation
 sequence repeats one window, pans by one chunk, then cancels an older generation;
 the raw result records reuse/cancellation even before a resident detail cache is
-added. Hosted CodSpeed executes this only from the changed-main nightly workflow,
-never on pull requests. The initial engine tests use small deterministic fixtures;
+added. Hosted CodSpeed executes this only from the manual workflow,
+never before a push. The initial engine tests use small deterministic fixtures;
 the sparse larger-than-RAM runner and remote/browser rows remain required before
 issue `#110` can close.
 

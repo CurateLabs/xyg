@@ -158,7 +158,7 @@ Measured numbers and the rules that make them defensible.
 - [`results.md`](benchmarks/results.md) — the cross-library scatter comparison:
   point ceiling, speed, memory, and payload size per library.
 - [`metrics.md`](benchmarks/metrics.md) — the current regression metric table.
-  Emitted by `scripts/check_regressions.py --emit-md` in CI; do not hand-edit.
+  Emitted by `scripts/check_regressions.py --emit-md`; do not hand-edit.
 - [`methodology.md`](benchmarks/methodology.md) — how numbers are produced:
   mode-scoped, reproducible, oracle-checked, and publishing the cases we lose.
 
