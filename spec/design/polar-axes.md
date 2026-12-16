@@ -286,7 +286,8 @@ Three consumers must agree with that file:
    fixture sample in headless Chrome and compares each colour's lit-pixel
    centroid to the fixture value. This binds the *actual shader* in the shipped
    bundle, not a JS mirror of it, which is the only version that can drift
-   silently. It runs in the stdlib-only CI lane beside the other smokes.
+   silently. It needs only the standard library and runs in the
+   browser-smoke lane of `scripts/pre-push.sh` beside the other smokes.
 3. **Exporters** — SVG and raster call native projection through
    `_PolarProjection`, so their obligation is a rendered-output check, not a
    second transform test.

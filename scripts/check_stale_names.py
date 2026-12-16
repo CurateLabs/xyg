@@ -395,6 +395,9 @@ def check_stale_names(root: Path = ROOT) -> list[str]:
         if repository_scan:
             errors.extend(_module_description_errors(path, rel, text))
         for lineno, line in enumerate(text.splitlines(), 1):
+            # Every needle contains one of these, so most lines need no regex.
+            if "xy" not in line.lower() and "src/lib.rs" not in line:
+                continue
             if LINE_ALLOW_MARKER in line:
                 continue
             if rel == "tests/test_stale_names.py" and any(

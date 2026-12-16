@@ -88,7 +88,7 @@ remain explicitly unknown. The HTTP consumer caps each serialized frame at 8 MiB
 its pending replies at 16 and controls at 64 KiB. Process RSS and Node memoryUsage
 are observations, not hard bounds. Global accounting #111 remains open.
 
-Required discovery uses the existing Release surfaces Python job and the normal
+Required discovery uses the Python lane of `scripts/pre-push.sh` and the normal
 Node `npm test --prefix packages/xy-node` command. Python explicitly runs
 `test_chunked_live.py`, `test_chunked_lifecycle.py` and `test_chunked_installed.py`
 once, then excludes them from the remaining suite. The installed test builds the

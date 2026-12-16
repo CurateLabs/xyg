@@ -170,10 +170,6 @@ PACKAGE_OUTPUTS = {f"{location}/{name}" for location in gate.LOCATIONS for name 
 MONITORED = {
     f"{location}/{name}" for location in gate.LOCATIONS for name in (*gate.PACKAGED, *gate.CLIENT)
 } | CLIENT_BUILD_OUTPUTS
-WORKFLOWS = (
-    ("ci.yml", "wasm_assets", "Fetch packaged WASM assets from the wasm_assets producer"),
-    ("publish.yaml", "wasm-assets", "Fetch packaged WASM assets from the wasm-assets producer"),
-)
 
 
 def _verify_ci_workflow():
@@ -218,40 +214,29 @@ def _reconstruct(tmp_path: Path, present: set[str]) -> list[str]:
     return gate.verify(root)
 
 
-def _consumers() -> list[tuple[str, str, str, str]]:
-    vcw = _verify_ci_workflow()
-    return [
-        (workflow, job, producer, step)
-        for workflow, producer, step in WORKFLOWS
-        for job in (
-            vcw.WASM_CONSUMER_JOBS if workflow == "ci.yml" else vcw.RELEASE_WASM_CONSUMER_JOBS
-        )
-    ]
-
-
-@pytest.mark.parametrize(("workflow", "job", "producer", "step"), _consumers())
+@pytest.mark.parametrize("job", _verify_ci_workflow().RELEASE_WASM_CONSUMER_JOBS)
 def test_every_consumer_reaches_its_verifier_with_a_complete_asset_pair(
-    tmp_path: Path, workflow: str, job: str, producer: str, step: str
+    tmp_path: Path, job: str
 ) -> None:
-    del step
     vcw = _verify_ci_workflow()
-    jobs = vcw._job_blocks((REPO / ".github" / "workflows" / workflow).read_text(encoding="utf-8"))
+    jobs = vcw._job_blocks(
+        (REPO / ".github" / "workflows" / "publish.yaml").read_text(encoding="utf-8")
+    )
 
-    present = _files_present_at_verify(jobs, job, producer)
+    present = _files_present_at_verify(jobs, job, "wasm-assets")
 
-    assert _reconstruct(tmp_path, present) == [], (workflow, job, sorted(MONITORED - present))
+    assert _reconstruct(tmp_path, present) == [], (job, sorted(MONITORED - present))
 
 
-@pytest.mark.parametrize(("workflow", "job", "producer", "step"), _consumers())
+@pytest.mark.parametrize("job", _verify_ci_workflow().RELEASE_WASM_CONSUMER_JOBS)
 def test_reconstruction_catches_a_consumer_that_verifies_before_building_the_client(
-    tmp_path: Path, workflow: str, job: str, producer: str, step: str
+    tmp_path: Path, job: str
 ) -> None:
     """The reviewer's finding: download + verify with no client build is red every time."""
-    del step
     vcw = _verify_ci_workflow()
-    text = (REPO / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+    text = (REPO / ".github" / "workflows" / "publish.yaml").read_text(encoding="utf-8")
     jobs = vcw._job_blocks(text)
-    present = _files_present_at_verify(jobs, job, producer)
+    present = _files_present_at_verify(jobs, job, "wasm-assets")
 
     without_build = present - CLIENT_BUILD_OUTPUTS
 
@@ -259,20 +244,24 @@ def test_reconstruction_catches_a_consumer_that_verifies_before_building_the_cli
     assert any("wasm-worker.js" in error for error in errors), errors
 
 
-def test_workflow_contract_rejects_verifying_before_the_client_build(tmp_path: Path) -> None:
+def test_release_contract_rejects_verifying_before_the_client_build(tmp_path: Path) -> None:
     vcw = _verify_ci_workflow()
-    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    build = "      - name: Build render client\n        run: node js/build.mjs\n"
+    text = (REPO / ".github" / "workflows" / "publish.yaml").read_text(encoding="utf-8")
+    jobs = vcw._job_blocks(text)
     for job in ("sdist", "wheels"):
-        jobs = vcw._job_blocks(text)
+        build = next(
+            block
+            for block in vcw._step_sequence_blocks(jobs[job])
+            if "node js/build.mjs" in "\n".join(vcw._step_run_lines(block))
+        )
         assert build in jobs[job]
         broken = text.replace(jobs[job], jobs[job].replace(build, "", 1), 1)
         path = tmp_path / f"{job}.yml"
         path.write_text(broken, encoding="utf-8")
 
-        errors = vcw.validate_ci_workflow(path)
+        errors = vcw.validate_release_workflow(path)
 
         assert any(
             f"WASM consumer {job!r} must run node js/build.mjs before verifying" in e
             for e in errors
-        ), job
+        ), (job, errors)

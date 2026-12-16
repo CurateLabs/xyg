@@ -14,7 +14,7 @@ Public Markdown under `docs/` remains the authoring source of truth. Internal
 Starlight pages. The build prepares the public Markdown for Starlight in a
 local generated content directory; contributors edit the original pages,
 not that directory. The npm lock pins the complete documentation toolchain,
-and Node 22 is the CI runtime. Generated content, dependencies, Astro caches,
+and Node 22 is the runtime of the manual docs workflow. Generated content, dependencies, Astro caches,
 and `dist/` are not committed.
 
 ## URLs and content contracts
@@ -85,13 +85,13 @@ check Python build helpers through the root project configuration.
 
 ## CI and deployment
 
-`.github/workflows/docs.yml` builds and verifies the documentation on the
-pinned Blacksmith Linux runner. It installs the root checkout, native core,
+The documentation lane of `scripts/pre-push.sh` builds and verifies the site before
+a push that can affect it. `.github/workflows/docs.yml` does the same on the pinned
+`groundbox-4vcpu-ubuntu-2404` runner when someone dispatches it. It deploys nothing. It installs the root checkout, native core,
 shared client, and locked Starlight dependencies; runs source checks, static
 build, built-output validators, checkout quickstart, Chromium smoke, and
 quality hooks; and retains the verified `docs/app/dist/` site as an artifact.
-The CI contract uses a single static-site job, replacing the old Python-version
-matrix and obsolete framework production-server polling. The SDK no longer
+The SDK no longer
 ships a Reflex adapter; repository consumers are specified in
 [application-consumers.md](application-consumers.md).
 

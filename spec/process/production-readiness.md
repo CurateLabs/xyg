@@ -52,184 +52,95 @@ preparation documents do not declare an accepted or published `0.6` candidate.
 
 ### Main branch merge queue
 
+The tests run on the contributor's machine, in the pre-push hook. CI runs one job,
+`Release surfaces`, with static checks only. **A green check on a pull request or a
+merge group does not show that the tests passed, and `git push --no-verify` ships
+untested code.** [build-ci.md](../design/build-ci.md#where-the-checks-run) has the
+lanes, their cost, and what is not covered.
+
 `main` requires GitHub's repository-level merge queue. Its versioned policy is
-`.github/merge-queue-ruleset.json`; branch protection continues to require the
-single non-skippable `Release surfaces` aggregate. CI runs for both pull
-requests and `merge_group` checks so the required status is produced for the
-candidate commit GitHub intends to merge. The queue uses squash commits,
-single-entry groups, and one active build to bound CI demand while this suite
-is expensive. Concurrency cancels only superseded `pull_request` runs. Pull requests share one group per ref;
-every other event (merge group, push to `main`, manual dispatch) gets a group of its own keyed by
-the run id (`ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}`). Turning
-`cancel-in-progress` off is not enough: GitHub keeps one running and one pending run per group and
-replaces an older pending run, so a shared group could still drop a main push or merge-group run.
-Each main commit needs a complete `Release surfaces` aggregate (including the post-merge benchmark
-evidence) for the evidence to be trustworthy.
+`.github/merge-queue-ruleset.json`; branch protection requires the single
+`Release surfaces` check. CI runs for both pull requests and `merge_group` checks so
+the required status is produced for the candidate commit GitHub intends to merge.
+The queue uses squash commits, single-entry groups, and one active build.
+Concurrency cancels only superseded `pull_request` runs; every merge group has a
+concurrency group of its own.
 
 Keep the ruleset, branch protection status name, and CI event wiring aligned.
 GitHub does not run `merge_group` checks through the `pull_request` event, and
 missing queue checks block the merge. Contributor instructions are in
 `spec/process/contributing.md`.
 
-`make check-ci` (`scripts/verify_ci_workflow.py` plus its contract tests) validates the
-`push`/`pull_request`/`merge_group` triggers, the `checks_requested` type and non-canceling
-merge-group concurrency, the aggregate's dependency set, per-event applicability, and
+`make check-ci` (`scripts/verify_ci_workflow.py` plus its contract tests) validates
+`publish.yaml`, the runner labels of every workflow, and
 `.github/merge-queue-ruleset.json` (exactly one `merge_queue` rule with the recorded
 parameters on `refs/heads/main`; the only status check any ruleset may require is the single
-`Release surfaces` aggregate). `make check-release-evidence` (read-only) additionally compares
-the live ruleset and branch protection with that file and applies the scheduled-evidence rule
-below. Live read-back recorded 2026-10-19 (`gh api repos/CurateLabs/xyg/rulesets/24050441`
-and `branches/main/protection`): ruleset `main merge queue` active on `refs/heads/main`,
+`Release surfaces` check). `make check-live-ruleset` (read-only) additionally compares
+the live ruleset and branch protection with that file. Live read-back recorded 2026-10-19
+(`gh api repos/CurateLabs/xyg/rulesets/24050441` and `branches/main/protection`): ruleset `main merge queue` active on `refs/heads/main`,
 `SQUASH`, one entry built/merged, `ALLGREEN`, 5-minute wait, 240-minute check timeout, identical
 to the checked-in file; branch protection requires only `Release surfaces` (strict), no
 approving reviews.
 
-### Picked-target receipt compatibility in the existing Test job (#36)
+### Picked-target receipt compatibility (#36)
 
-The `GraphForge native/WASM equivalence` step runs after `Build native core`,
-`Build JS client`, and verification of downloaded single-producer WASM assets.
-It includes the normal automated command:
+The Node lane of the pre-push gate runs, after the native core and the verified
+WASM assets are built:
 
 ```bash
-export XYG_NATIVE_LIB="$GITHUB_WORKSPACE/target/release/libxyg_core.so"
 node --test packages/xy-node/test/graph-session-wire.test.mjs js/test/graph-picked-golden-migration.test.mjs
 ```
 
 The current actual-browser golden and retained session replies compare complete
 native/WASM bytes. Migration validates unchanged old raw sections and only the
-five versioned picked-target additions. `make check-ci` requires the active
-command list and prerequisite order; removing either test, commenting/echoing or
-masking the command, skipping the step or making it advisory fails the existing
-workflow gate and its regressions. This adds no job/status/framework or second
-WASM producer. Merge-group triggers, concurrency, Release surfaces and artifact
-upload fail-closed behavior remain unchanged. The
+five versioned picked-target additions. The
 [R9 CI/review repair receipt](../performance/graph-picked-target-r9-2026-11-04/README.md)
 retains the failed Clippy run and review disposition. A local repair pass is not
-remote CI, broad #36/M4/#108 acceptance or an API freeze.
+broad #36/M4/#108 acceptance or an API freeze.
 
-### Hard and advisory boundary (#1008)
+### Release evidence
 
-`Release surfaces` is the one required status. Its inventory lives in
-`scripts/verify_release_surface_results.py`; `scripts/verify_ci_workflow.py` fails the build
-when `ci.yml` and that inventory disagree, when any `ci.yml` job is unclassified, when a job
-uses `continue-on-error`, or when a simulated failure of any applicable job does not fail the
-aggregate. Every `ci.yml` job is therefore either a hard gate or the classifier/aggregate
-itself; advisory work exists only in scheduled or manual workflows. A skipped job that is
-applicable is a failure; a skipped job that is inapplicable is recorded as such.
+Before a release authorization, run `scripts/pre-push.sh --all` on the release
+commit and keep its final lines. No CI run stands in for it. Then run `publish.yaml`
+by hand with `dry_run` so that every platform builds.
 
-| Class | `ci.yml` jobs | Applicable when | Result required |
-| --- | --- | --- | --- |
-| Baseline hard | `test`, `wasm_assets`, `wasm_foundation`, `python_floor` | every event | `success` |
-| Release-surface hard | `browser_conformance`, `sdist`, `wheels`, `install_without_rust`, `authored_scene`, `matplotlib_reference` | `merge_group`, `push`, `workflow_dispatch`, and a pull request the trusted-base classifier marks required | `success` when applicable; `skipped` or `success` for a prose-only pull request; never `failure`. `matplotlib_reference` is a pre-merge gate: its failure turns `Release surfaces` red and the merge queue cannot promote a classifier-positive change until the Matplotlib 3.11 reference corpus passes |
-| Main evidence hard | `benchmark_vs`, `benchmark_methodology`, `benchmark` | `push` and `workflow_dispatch` only (post-merge; they cannot gate the queue; their producers and report verifier run pre-merge in `test`'s `Benchmark methodology contract` step at the smallest sizes, without timing) | `success` on main; `skipped` or `success` on pull requests and merge groups |
-| Support | `release_surface_changes` (classifier), `release_surfaces` (aggregate) | every event | n/a |
-| Advisory (outside `ci.yml`) | `codspeed.yml`, `density-100m.yml`, `ceiling-benchmark.yml`, `benchmark-refresh.yml`, `docs.yml`, `binder.yml`, `final-coderabbit.yml` | scheduled or manual | not an aggregate input |
+Performance evidence is manual. Nothing runs `codspeed.yml` or `density-100m.yml` on
+a schedule, so dispatch them from `main` for the release commit when a claim depends
+on them. An unresolved failure in one of them needs an open linked issue.
 
-Changes from run 38640943006, where `Release surfaces` passed while three jobs failed:
-The packaged `python/xyg/graphforge-compatibility.json` declaration lives under
-the classifier's required Python surface; a declaration-only edit requires
-the release surface matrix. Compatibility scripts, tests, and checked-in Core
-fixtures also require it. The Python Test job runs the complete `tests/` tree,
-including the Core corpus and unsupported-version suites.
-
-`matplotlib_reference` moved from a main-only job outside the aggregate to a classifier-gated
-release-surface job; the benchmark jobs lost `continue-on-error` and became aggregate inputs
-on `push`/`workflow_dispatch`, so main's own evidence failures turn the aggregate red;
-`wasm_assets` joined the baseline. The `matplotlib_reference` job runs the full `tests/pyplot`
-suite against `matplotlib==3.11.0` (#1035), because the `test` job installs no matplotlib and skips
-those tests; a deliberately failing pyplot test therefore turns that job and the aggregate red. Duplicate required statuses and repeated-green-run
-ceremony remain out of scope: the aggregate stays one job, and prose-only changes still
-execute only baseline jobs.
-
-The post-merge benchmark jobs are hard but hardened against transient infrastructure failure:
-package and Playwright installs go through `scripts/ci_retry.sh 3` (linear back-off), and
-`benchmark_vs` has a 25-minute (slowest group about 5 minutes when healthy) and
-`benchmark_methodology` a 45-minute timeout instead of the earlier 10-minute cap and the
-360-minute default. A genuine benchmark or report-verification failure still fails the job. Every `run` step that
-pipes a command (for example `bench.py | tee -a docs/benchmark_ci.md`) must use `shell: bash`
-(GitHub runs it as `bash -eo pipefail`) or set `pipefail` itself, because the default `bash -e`
-reports the last pipe stage and would mask a crashing benchmark; `scripts/verify_ci_workflow.py`
-enforces this for `ci.yml`, `codspeed.yml`, `density-100m.yml` and `publish.yaml`. The rule
-fails closed on a pipe inside a folded `run: >` scalar, checks unnamed `- run:` steps, accepts only
-`bash` as the effective step/job/default shell (or a `set -o pipefail` statement that no later
-`set +o pipefail` undoes), and treats a pipe inside `$(...)` as a pipe. It does NOT cover the
-workflows the checker does not validate: `docs.yml`, `binder.yml`, `benchmark-refresh.yml` and
-`ceiling-benchmark.yml` (whose "Summarize" step pipes into `tee` without `pipefail`).
-
-**Scheduled evidence blocks readiness through issue state.** Scheduled performance and
-browser evidence (CodSpeed, the density authority) is not an aggregate input and never runs
-on pull requests, but a known unresolved failure must not read as readiness. Before a release
-authorization, a "main is green" claim, or closing the release tracker, run
-`python3 scripts/check_scheduled_evidence.py`: it judges each scheduled workflow on `main` by
-its evidence jobs' own results, not the run conclusion. The newest run that actually executed
-the evidence jobs must have every one succeed; a run whose detector skipped them
-(`codspeed_should_run.py` saw an earlier success on the same commit) is no evidence, so it cannot
-clear an earlier failed execution (for example success on S, failed manual rerun on S, then a
-skipped scheduled run that concludes `success`). The check also blocks when the newest run is older
-than three days or no run ever executed the evidence jobs; while a `ci.yml` push run on
-`main` is still queued or in progress (no evidence yet, never green); and unless the latest
-completed `ci.yml` push run concluded `success` at run level, has at least one job (a zero-job
-startup failure is no evidence), and has no failed, cancelled, or timed-out job (including the
-pre-#1008 advisory jobs). Because an in-progress main run is reported as blocking ("no evidence yet"), a
-readiness check run while main CI is still going will fail and must be repeated after the run
-completes. Each blocking finding must be tracked by an open linked issue, which closes
-only after a later scheduled run on `main` succeeds.
+### Workflows and runners
 
 CurateLabs/xyg is a permanently divergent product repository, not a deployment
 branch of `reflex-dev/xy`. CI therefore retains only workflows whose external
 integrations are owned or explicitly controlled by CurateLabs:
 
-- Every Actions job except the CodSpeed performance job runs on a pinned
-  Blacksmith Linux, ARM, Windows, or macOS runner; the canonical Linux CI image is
-  `blacksmith-4vcpu-ubuntu-2404`, and no workflow may use a GitHub-hosted
-  runner alias. `ci.yml`,
-  `docs.yml`, and `binder.yml` are hard verification paths.
-  Binder builds locally with repo2docker. The main CI test job runs the graph,
-  complete Node host, and chart-scale/pyramid checks directly with Cargo,
-  pytest, and npm; see [build-ci.md](../design/build-ci.md).
+- Every Actions job except the CodSpeed performance job and the npm
+  trusted-publishing job runs on a pinned, fixed-size
+  [groundbox.dev](https://groundbox.dev) runner (`groundbox-2vcpu-ubuntu-2404`,
+  `groundbox-4vcpu-ubuntu-2404`, `groundbox-4vcpu-ubuntu-2404-arm`,
+  `groundbox-windows-4vcpu`, or `groundbox-macos-6vcpu`). No workflow may use a
+  GitHub-hosted runner alias, an auto-sized `groundbox`/`groundbox-auto-*` label, or
+  another runner fleet. npm trusted publishing only accepts GitHub-hosted runners,
+  so the OIDC-only `publish-npm` job alone stays on `ubuntu-latest`.
+- `docs.yml` and `binder.yml` run by hand. `docs.yml` builds, checks and uploads the
+  static site; it deploys nothing. Binder builds locally with repo2docker.
 - The sole runner-policy exception is `codspeed.yml`: it is the repository's
   native performance trend path and uses
   the dedicated `codspeed-macro` bare-metal runner plus GitHub OIDC to the
   CurateLabs CodSpeed project. This prevents base/head comparisons from
-  crossing Blacksmith Intel and AMD generations; CodSpeed remains the hosted
+  crossing shared x64 Intel and AMD generations; CodSpeed remains the hosted
   performance authority.
 - `benchmark-refresh.yml` and `ceiling-benchmark.yml` are manual evidence
-  workflows. The ceiling sweep uses the billed
-  `blacksmith-12vcpu-macos-15` Apple Silicon M4 runner (48 GB RAM).
+  workflows. The ceiling sweep runs on `groundbox-macos-6vcpu`, which has 12 GB of
+  memory. The 100M ladder peaks near 15.5 GiB, so its largest rows do not fit there;
+  run `benchmarks/bench_ceiling.py` on a machine with 48 GB for the full ladder.
 - `publish.yaml` is the guarded `xyg` release workflow described below.
 
-Playwright browser artifacts are cached on Blacksmith. Chromium-only install
-steps have a ten-minute bound and the three-engine install has a fifteen-minute
-bound; none invokes Playwright's coupled `--with-deps` path. Blacksmith images
-carry the Chromium and Firefox runner libraries. The three-engine job installs
-only WebKit's additional runtime libraries in a separate twenty-minute-bounded
-step. Two runner behaviors are handled there:
-
-- apt's needrestart hook would restart runner services after the install and
-  never return, so it is set to list-only in its configuration (install-deps
-  runs apt through sudo, which drops the environment);
-- the runner's apt mirror is slow and erratic (1 to 20+ minutes for the same
-  ~250 packages), so the downloaded `.deb` files are cached. apt keeps them,
-  a newest-by-prefix cache restore seeds `/var/cache/apt/archives` before
-  install-deps, `apt-get autoclean` drops versions the mirror no longer
-  serves, and a per-run save runs only when the package set changed, so
-  updated Ubuntu packages are retained without an entry per run.
-
-`scripts/verify_ci_workflow.py` requires each of these settings. Real browser
-launches remain the dependency proof.
-
-The inherited reflex.dev deployment workflows were removed. They built images
-for upstream AWS, Harbor, and Azure registries, changed
-`reflex-dev/helm-charts`, and polled the upstream `xy` PyPI project; they could
-only fail or mutate infrastructure outside this repository. XYG documentation
-now builds with Astro Starlight into `docs/app/dist/`,
-matching the CurateLabs GraphForge documentation platform. The docs workflow
-verifies static routes, Markdown assets, links, demos, the public quickstart,
-and the production browser experience, then retains the verified static site.
-It requires no Reflex server or docs-specific Python environment. The design
-and reproduction contract is [docs-starlight.md](../design/docs-starlight.md).
-Deployment must still be introduced as a new CurateLabs-owned contract rather
-than reenabling the inherited workflows.
+Playwright is installed without its coupled `--with-deps` path, in workflows and in
+the local gate. The groundbox Ubuntu 24.04 image is expected to carry the Chromium
+runner libraries and a Docker daemon like GitHub's 24.04 image; groundbox does not
+publish an image manifest, so the first green dispatch of each workflow is the
+evidence.
 
 ## Accessibility and Cross-Browser Conformance Status
 
@@ -246,7 +157,7 @@ and downloadable Markdown. These documentation checks are distinct from the
 three-engine chart conformance gate below and do not certify every
 screen-reader/OS combination.
 
-CI runs the same focused chart in Playwright Chromium, Firefox, and WebKit. It
+The pre-push gate runs the same focused chart in Playwright Chromium, Firefox, and WebKit. It
 checks those semantics and interactions in every engine, compares WebGL output
 with a coarse per-channel perceptual signature, and compares DOM chrome through
 layout boxes rather than browser-font glyph pixels. The gate does **not** yet
@@ -265,7 +176,7 @@ These must pass before publishing.
 | Python floor | `pyproject.toml`, Ruff, docs, syntax, and annotations stay on the Python 3.11+ floor | `python scripts/check_python_floor.py` |
 | Public API | `__all__`, lazy exports, `__version__`, the source `py.typed` marker, focused type-surface tests, and fresh-process import-time budget stay coherent | `make check-api` |
 | Import-time budget | `xyg.__init__`, `dir(xyg)`, export helpers, chart construction, and `.widget()` keep their lazy import boundaries | `make check-import` |
-| CI/release workflows | Hard gates, non-blocking benchmarks, best-effort benchmark artifact upload/download, trusted publishing, and no-Rust clear-error jobs stay wired | `make check-ci` |
+| Release workflow and runners | Packaged WASM assets, native and no-Rust install checks, trusted publishing, fixed-size runners, and the merge-queue ruleset stay wired | `make check-ci` |
 | GitHub Actions token scope | CI, release, and manual benchmark workflows declare an explicit least-privilege `GITHUB_TOKEN` default; privileged jobs use narrow job-level overrides | GitHub code scanning (`actions/missing-workflow-permissions`) |
 | HTML export safety | Inline JSON/script escaping, atomic path writes, hostile user strings, and browser client text-node insertion stay protected | `make check-security` |
 | Python tests | Native backend passes | `pytest -q` |
@@ -282,12 +193,12 @@ These must pass before publishing.
 | sdist | Build-input-only source archive contains the `xyg` package and render-client bundles, complete JS/Rust build sources, and `PKG-INFO` version/dependencies (without Reflex dependencies or an adapter extra) matching the archive's own `xyg-<version>` root; repository-only material, duplicate/unsafe members, native binaries, and generated junk are absent | `python scripts/verify_sdist.py dist/*.tar.gz` |
 | Native wheel | Platform wheel contains package-only `xyg` files, exactly one native library, no framework wrapper or duplicate render client, `METADATA` version/base dependencies and no Reflex extra matching the wheel's own filename and `.dist-info`, complete hash-checked `RECORD`, public export-surface markers, matching filename/`WHEEL` tags, and is tagged non-pure | `python scripts/verify_wheel.py dist/*.whl --expect-native` |
 | Fallback wheel | No-toolchain wheel contains package-only `xyg` files, `METADATA` version/base dependencies and no Reflex extra matching the wheel's own filename and `.dist-info`, complete hash-checked `RECORD`, public export-surface markers, matching filename/`WHEEL` tags, is pure, and contains no native library | `python scripts/verify_wheel.py dist/*.whl --expect-pure` |
-| Wheel size | Platform wheel remains small enough for notebook installs | CI budget: 15 MB |
+| Wheel size | Platform wheel remains small enough for notebook installs | 15 MB budget, checked by the wheel lane of `scripts/pre-push.sh` |
 | Benchmark artifact | JSON benchmark reports carry schema, environment, categories, row status, and finite non-negative metrics; native reports must declare the native backend | `python scripts/verify_benchmark_report.py benchmark.json --kind scatter-vs`; repeat for line, install, core-2D, pyplot-vs-matplotlib, native, interaction, dashboard, and workflow artifacts |
 
-Type checking is **advisory, not release-blocking**. CI runs `ty check python`
-and reports findings without failing the build, and `scripts/verify_local.py`
-registers the same check with `advisory=True`, so `make check-full` prints
+Type checking of the whole package is **advisory, not release-blocking**. The
+pre-push gate runs `scripts/check_typing.py`, and `scripts/verify_local.py`
+registers the package check with `advisory=True`, so `make check-full` prints
 warnings for type findings rather than failing. Promoting it to a hard gate is
 tracked in the Hardening Backlog. The full-package `py.typed` marker is a hard
 gate, but it is enforced by `make check-api`
@@ -345,16 +256,18 @@ production-facing push:
 | Standalone HTML export, path writes, user text, tooltips, legends, browser DOM insertion | `make check-security` |
 | Benchmark harness code, environment metadata, report schema, regressions | `make check-benchmark-harness` |
 | Generated benchmark JSON artifacts | `make check-benchmark-report BENCHMARK_JSON=benchmark.json BENCHMARK_KIND=scatter-vs` |
-| CI/release workflows, artifact upload/download, no-Rust clear-error jobs | `make check-ci` |
+| Workflows, merge-queue ruleset, notebook report verifiers | `make check-ci` |
 | Source distributions and wheels | `make check-sdist` and `make check-wheel` |
 | Existing release artifacts | `make check-artifacts SDIST=/path/to/xyg.tar.gz WHEEL=/path/to/xyg.whl` |
 | Browser render/lifecycle/interaction smoke | `make check-browser CHROMIUM=/path/to/chrome` |
-| Production-facing PR | `make check-full` |
+| Any change, before a push | `make pre-push`, which the pre-push hook also runs |
+| Any change, without the browser and packaging lanes | `make check-full` |
 
-Use this before pushing production-facing changes:
+The pre-push hook runs the lanes a change can affect. Run the same gate by hand
+before a push, so that the push itself is immediate:
 
 ```bash
-make check-full
+make pre-push
 ```
 
 Use this after editing public docs, API examples, benchmark wording, or the
@@ -372,12 +285,10 @@ For documentation UI or interactive-demo changes, also run
 `node docs/app/scripts/browser-smoke.mjs` against the built site with Chromium
 installed. No Reflex production server is part of this docs gate.
 
-The browser gates are split into app-facing checks that match the CI step
-names: `Browser lifecycle smoke (Chromium)`, `Browser visual regression smoke
-(Chromium)`, `Step tier-update smoke (Chromium)`, `Browser interaction stress
-smoke (Chromium)`, and `Browser dashboard reliability smoke (Chromium)`.
+The browser gates are split into app-facing checks: browser lifecycle, visual
+regression, step tier update, interaction stress, and dashboard reliability.
 `make check-browser` runs all of these except the dashboard reliability smoke,
-which runs in CI only. The lifecycle and visual smokes both boot the
+which runs in the "browser smokes" lane of the pre-push gate. The lifecycle and visual smokes both boot the
 `examples/fastapi` app under uvicorn and drive Chromium at its live routes (no
 committed HTML): the lifecycle smoke loads every gallery chart and the live
 drilldown and requires each to report nonblank pixels through `initial`,
@@ -409,8 +320,7 @@ Use `make check-wheel WHEEL_EXPECT=--expect-native` when verifying a native
 release wheel, or `WHEEL_EXPECT=--expect-pure` when intentionally checking the
 no-native artifact (it imports but errors clearly the moment compute is needed).
 
-Use this after editing CI/release workflows, benchmark artifact upload/download
-wiring, trusted publishing, or the no-Rust clear-error install jobs:
+Use this after editing a workflow, trusted publishing, or the merge-queue ruleset:
 
 ```bash
 make check-ci
@@ -477,7 +387,7 @@ make check-benchmark-harness
 Browser smoke and package artifact verification need a built bundle, Chromium,
 and wheel/sdist outputs. The interaction gate's real-wall-clock worker probe
 also uses the pinned development-only Playwright driver; install it once with
-`make setup-browser` (or `npm install`). These gates are required in CI and
+`make setup-browser` (or `npm install`). These gates run before every push that affects them and
 release workflows even if they are skipped locally.
 
 For browser checks, pass the local Chromium/Chrome binary explicitly:
@@ -739,7 +649,7 @@ build or a cross-compiled executable header; VS Code local/remote application
 conformance and the immutable published-version ledger remain part of #52/#54.
 
 In-tree inventory, hashes, NOTICE/license checks, path scans, and size budgets
-run via `python3 scripts/verify_node_packages.py` (CI Test job; `--require-native`
+run via `python3 scripts/verify_node_packages.py` (part of `make check-static`; `--require-native`
 after local staging; `--sbom` emits a CycloneDX-lite document). Never publish
 `@xy/node`.
 
@@ -754,19 +664,17 @@ Before tagging an `xyg-v*` release:
   release gate blocks the publish without it.
 - Refresh benchmark reports or explicitly document why the previous report still
   applies.
-- Run `make check-full` locally or confirm the equivalent
-  CI gates passed on the release commit.
-- Run `make check-ci` to confirm CI and release workflow
-  gates still include artifact verification, upload/download, and trusted PyPI
-  publishing.
+- Run `scripts/pre-push.sh --all` on the release commit. CI does not run these tests.
+- Run `make check-ci` to confirm the release workflow still includes artifact
+  verification, upload/download, and trusted PyPI publishing.
 - Before the first release after a change to the wheel matrix (new target,
   cross-compile toolchain, or tagging scheme), manually run the release
   workflow (`workflow_dispatch`, `dry_run` defaults to `true`) and confirm
   every leg of the cross-compile matrix — including the newer aarch64/armv7/
   musllinux/win-arm64 targets and the wasm job — actually builds, since a
-  target added to the matrix but never exercised in CI is unverified, not
+  target added to the matrix but never exercised there is unverified, not
   working.
-- Confirm CI built and verified native wheels for Linux glibc and musl/Alpine
+- Confirm the release workflow built and verified native wheels for Linux glibc and musl/Alpine
   (x86-64, aarch64, armv7), macOS (x86-64, Apple Silicon), and Windows (x86, x64,
   arm64).
 - Confirm the release workflow produced seven npm tarballs (five native,

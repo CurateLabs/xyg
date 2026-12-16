@@ -262,8 +262,7 @@ steps continue, exact kernel node callbacks, Python-origin row selection and
 closure. Native tests cover every source edge including loops/parallel edges,
 layered/custom presentation, final batch parity, stale/foreign ownership,
 rerender, cancellation, failure and the cross-loop regression. The bounded smoke
-and receipt verifier run in the existing CI `test` job under Release surfaces;
-no new required status is added.
+and receipt verifier run in the Jupyter notebook lane of `scripts/pre-push.sh`.
 
 At the R2 checkpoint this did not close #1015/#35/#36/#108. Subsequent typed
 and routed identity qualification is specified below. Remaining exact box/lasso UUID
@@ -444,8 +443,8 @@ kernel idleness. Busy or unselected predicates remain inadmissible. Actual nativ
 output and subsequent kernel callbacks establish execution. This closes the observed premature-readiness
 gap; the earlier unexecuted-cell attempt does not establish a general startup
 reliability fix. Existing output/interaction deadlines
-remain unchanged. Each bounded invocation retains the existing four-minute
-step ceiling and runs in the existing Release surfaces `test` job.
+remain unchanged. Each bounded invocation keeps its own internal
+deadlines and runs in the Jupyter notebook lane of `scripts/pre-push.sh`.
 
 The first isolated setup lacked pytest, which the repository fixture helper
 imports; that failed execution and its diagnostic remain recorded. It is not a
@@ -527,9 +526,8 @@ Observed renderer network records include allowlisted host bootstrap traffic,
 including a pinned RequireJS response. They do not certify offline operation or
 capture extension-host Node traffic. XYG's exact loaded client remains the same
 self-contained generated artifact. Unhandled page errors and unapproved observed
-requests fail; no error is filtered. The existing Release surfaces test job runs
-the pinned setup and actual desktop journey as bounded four-minute steps, with
-required-command mutation guards. Other notebook gates and deadlines remain.
+requests fail; no error is filtered. The VS Code lane of `scripts/pre-push.sh` runs
+the pinned setup and the actual desktop journey on Linux x86_64. Other notebook gates and deadlines remain.
 
 See [the source, environment, failures and captures receipt](../performance/graph-vscode-notebook-2026-11-10/README.md).
 This resolves the bounded named desktop frontend proof gap. Broader version and
@@ -585,10 +583,9 @@ failure must preserve its original error, execute the native cleanup cell, and
 finish direct-process/private-cookie teardown. It cannot qualify as success.
 These proof and verifier development failures do not establish a product repair.
 
-The existing Release surfaces job requires the desktop region command and strict
-verifier under the unchanged four-minute step ceiling. An always-run upload uses
-an explicit allowlist of reports, images, input and nonsecret sidecars. Profiles,
-Jupyter runtime/config/data directories, tokens and X cookies are excluded.
+The VS Code lane of `scripts/pre-push.sh` requires the desktop region command and
+strict verifier on Linux x86_64. Its reports, images, input and nonsecret sidecars
+stay on the contributor's machine; nothing is uploaded.
 Observed renderer bootstrap traffic remains bounded by the existing allowlist;
 no offline or extension-host network claim follows. Qualification and preserved
 failures are in [the desktop region receipt](../performance/graph-vscode-regions-2026-11-10/README.md).

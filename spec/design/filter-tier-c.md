@@ -343,7 +343,7 @@ existing request gate; synchronous WASM work still cannot be interrupted mid-cal
 
 `filter_tier_c/density.bin` adds complete shared packets and an independent
 full-scan/hash/paint oracle. Normal pytest, the explicit Node package test list,
-Rust/WASM tests and the existing Release surfaces browser command exercise it.
+Rust/WASM tests and the pre-push browser lanes exercise it.
 Bounded build/query/paint rows in `benchmarks/test_codspeed_selection.py` run
 through the existing benchmark-oracle surface. They are not CodSpeed timing or
 massive-render evidence. Exact source/artifact/log/capture bindings and remaining

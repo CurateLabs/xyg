@@ -102,9 +102,8 @@ Exact cell-domain membership has a separate [private transport](geo-overview-mem
 Final spatial refinement, public membership adapters, selected overview input
 and the massive interactive gate remain open.
 
-The direct browser Rust/WASM CI lane runs the packaged overview conformance
+The WASM lane of `scripts/pre-push.sh` runs the packaged overview conformance
 script after fresh native/WASM builds and Chromium installation, including
 ordinary and borrowed-layer WebGL pixels, six native export formats, frozen
-v4 parity, and offline CSP replay. Its JSON report is retained with the direct
-browser foundation artifact. The existing merge-group Release surfaces gate
-continues to require this lane.
+v4 parity, and offline CSP replay. Its JSON report is kept only when the gate
+fails. CI does not run this lane.

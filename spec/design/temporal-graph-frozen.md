@@ -383,7 +383,7 @@ or global process budget completion is claimed.
 ## Actual temporal aggregate/direct regression (2026-11-07)
 
 The [aggregate receipt](../performance/temporal-aggregate-frozen-2026-11-07/README.md)
-adds a separate fixture to the existing full foundation/Release surfaces gate.
+adds a separate fixture to the full foundation run in the pre-push gate.
 The real `attachWasmGraphSession` controller binding and exclusive Worker lane
 capture six publications: Direct setup at20, Aggregate at5 and10, Direct at20
 and30, and Aggregate after a coalesced return to5. Keyboard focus/selection and
