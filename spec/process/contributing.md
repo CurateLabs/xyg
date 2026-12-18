@@ -16,18 +16,11 @@ the hard-won production invariants while the chart surface grows.
 
 ## Merging pull requests
 
-`main` is protected by a GitHub merge queue. Once review and the required
-`Release surfaces` check are complete, add the PR to the queue with **Merge
-when ready** and let GitHub validate the combined commit against the current
-base branch. Do not merge around the queue for ordinary changes. The CI
-workflow must report the same required check on `merge_group` as on
-`pull_request`; queue runs are intentionally not canceled when new requests
-arrive. The queue policy is recorded in
-`.github/merge-queue-ruleset.json`.
-
-Changes to CI or merge policy should keep that file, branch protection's
-required check, and the `merge_group` workflow trigger in sync. Run
-`make check-ci` after workflow changes.
+`main` is protected by a GitHub merge queue. Once review is complete and the
+**PR check** is green, add the PR to the queue with **Merge when ready**. Branch
+protection requires no status check, so a red PR check does not block the queue:
+do not enqueue one. The queue starts no CI of its own. Its policy is recorded in
+`.github/merge-queue-ruleset.json`; run `make check-ci` after workflow changes.
 
 ## Competitive Evidence
 
@@ -312,7 +305,7 @@ gather/ship) and [#733](https://github.com/CurateLabs/xyg/issues/733)
 
 Stay-host TAP extras and leftover cluster titles #287–#313 are inventory, not
 an alternate close path. Land **one kernel twin per pull request** versus
-`main`. Wait until the exact PR head's required checks are green before
+`main`. Wait until the exact PR head's PR check is green before
 the next push on that ref — CI cancels superseded runs. Do not delete
 `_payload.py` or `_scene_v3.py` until Rust owns the path **and** differentials
 are green. Do not route pyplot through Scene.
@@ -322,8 +315,19 @@ Historical leftover-cluster table:
 
 ## Pull-request gates and final review
 
-Every pull request runs the complete Rust/Python/JS suite, direct-browser WASM
-foundation, and Python 3.11 floor. The required aggregate **Release surfaces**
+Every pull request runs one short job, `pr-check.yml`: lint, build, Rust unit
+tests, and core Python tests, capped at ten minutes on a free GitHub-hosted
+runner. Run the other tests relevant to a change locally. The cost rule and its
+trade-offs are in [production-readiness.md](production-readiness.md#fork-ci-posture).
+
+The rest of this section describes the complete suite, `ci.yml`. It is billed and
+manual-only; a maintainer starts it on `main` before a release. Its
+per-event conditions (pull request, merge group, push) are retained so triggers
+can be restored, but only `workflow_dispatch` reaches them today, and a manual
+run always executes every job.
+
+The complete suite includes the Rust/Python/JS tests, direct-browser WASM
+foundation, and Python 3.11 floor. The aggregate **Release surfaces**
 status depends on successful collection of the workflow guards as well as
 runtime tests. The floor environment explicitly installs PyYAML alongside
 pytest for those test-only guards; it remains a development dependency, not a
@@ -336,8 +340,8 @@ wrappers. Cross-host frozen tests locate `uv` through `UV` or `PATH` and use
 the already-installed environment without synchronization; no developer home
 directory is part of the test contract. Existing browser deadlines remain.
 
-The required aggregate **Release surfaces**
-status also runs on every head. For a release-surface change it admits only a
+The aggregate **Release surfaces**
+status covers every job. For a release-surface change it admits only a
 green wheel matrix, sdist, no-Rust wheel, host-parity suite, four-tier Node /
 Python authored-Scene differential, and required browser evidence; an
 applicable skipped job is a failure. Pull requests execute the classifier from
@@ -353,7 +357,7 @@ there: their failure turns `Release surfaces` red on that push. Scheduled perfor
 through `scripts/check_scheduled_evidence.py` and its linked issue. The exact boundary is in
 [production-readiness.md](production-readiness.md#hard-and-advisory-boundary-1008).
 
-Branch protection requires the one lean **Release surfaces** aggregate.
+Branch protection requires no status check.
 Independent approving-review/CODEOWNER capacity is tracked in unmilestoned
 backlog #871 and is not part of the M2 close contract; do not replace it with
 additional required PR workflows.
@@ -399,7 +403,8 @@ gh workflow run final-coderabbit.yml --ref main \
   -f pull_request=PR_NUMBER -f head_sha="$head"
 ```
 
-The workflow rechecks the head and requires the three baseline checks plus the
+This helper needs a complete `ci.yml` run on the PR head, which is no longer
+automatic. The workflow rechecks the head and requires the three baseline checks plus the
 named **Release surfaces** aggregate before recording exact-head authorization.
 It fails closed on stale heads, feature-ref dispatches, any non-clean mergeable
 state, pending/failing gates, merge conflicts, or unresolved threads. GitHub

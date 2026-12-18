@@ -1,4 +1,4 @@
-# Native build tools and Blacksmith CI
+# Native build tools and CI
 
 Cargo (`Cargo.toml` / `Cargo.lock`) owns the Rust build. Python tests use
 pytest in the uv environment; Node bindings use npm and the same release
@@ -33,8 +33,8 @@ GraphForge's nextest adoption does not establish a need for it here.
 Given a checkout with the release native core, generated client/WASM assets,
 and locked Python/Node dependencies, when the native graph gate runs, every
 check from the retired graph suite must execute and propagate failure. The
-main CI `test` job runs this coverage on pull requests, merge groups, main
-pushes, and manual dispatches. Its `Release surfaces` aggregate and merge-queue
+main CI `test` job runs this coverage on manual dispatches (see the cost rule in
+[production-readiness.md](../process/production-readiness.md#fork-ci-posture)). Its `Release surfaces` aggregate and merge-queue
 concurrency policy are unchanged.
 
 | Retired target | Native replacement in `.github/workflows/ci.yml` |
@@ -220,7 +220,7 @@ native/WASM equivalence and HTML exports as well as graph kernels.
 
 ## Runners and revisit triggers
 
-The main graph checks use `blacksmith-4vcpu-ubuntu-2404`, Rust 1.96.0 from
+The main graph checks use `groundbox-4vcpu-ubuntu-2404`, Rust 1.96.0 from
 `rust-toolchain.toml`, Node 22, and the locked uv environment. Runner exceptions
 and release gates remain in
 [production-readiness.md](../process/production-readiness.md).

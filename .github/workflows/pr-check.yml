@@ -1,0 +1,70 @@
+name: PR check
+
+# The only automatic CI. One short job on a free GitHub-hosted runner: does it
+# lint and build, and do the core tests pass? The complete suite (browsers,
+# wheels, Windows, benchmarks, all Python tests) is ci.yml, started by hand
+# before a release. Keep this job under its timeout; do not add lanes here.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build and core tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The distribution version is derived from the latest `xyg-v*` tag.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          toolchain: 1.96.0
+          components: rustfmt, clippy
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+      - name: Cache Cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: pr-check-cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Typecheck and build the browser client
+        run: |
+          npm ci
+          node js/build.mjs
+      - name: Build native core
+        run: cargo build --release
+      - name: ABI contract
+        run: |
+          python3 scripts/abi_smoke.py
+          python3 scripts/check_abi_parity.py
+          python3 scripts/gen_abi_manifest.py --check
+      - name: Python lint
+        run: |
+          uv sync --group dev
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Core Python tests
+        run: >-
+          uv run pytest -q
+          tests/test_import.py tests/test_public_api.py tests/test_kernels.py
+          tests/test_figure.py tests/test_components.py tests/test_channel.py
+          tests/test_scatter.py tests/test_lod.py tests/test_streaming.py
+          tests/test_static_client_security.py
+      - name: Rust lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Rust unit tests
+        run: cargo test --workspace

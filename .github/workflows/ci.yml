@@ -1,11 +1,10 @@
 name: CI
 
+# The complete suite is manual-only: one run is ~100 billed runner minutes.
+# pr-check.yml is the automatic gate. Run this before a release:
+#   gh workflow run ci.yml --ref main
+# The per-event job conditions below are kept so triggers can be restored.
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
 
 # Limit every job to the only repository permission needed by this workflow.
@@ -28,7 +27,7 @@ concurrency:
 jobs:
   release_surface_changes:
     name: Classify release-surface changes
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     outputs:
       required: ${{ steps.classify.outputs.required }}
     steps:
@@ -61,7 +60,7 @@ jobs:
     name: Matplotlib 3.11 reference compatibility
     needs: [release_surface_changes, wasm_assets]
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +117,7 @@ jobs:
   test:
     name: Test (Rust + Python + JS)
     needs: wasm_assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -270,7 +269,7 @@ jobs:
         timeout-minutes: 10
         run: |
           npm ci
-          # Blacksmith's Ubuntu image carries the supported runner-image browser libraries.
+          # groundbox's Ubuntu 24.04 image is expected to carry the runner-image browser libraries.
           # Do not invoke Playwright's apt-based --with-deps path: a stalled
           # Azure Ubuntu mirror can otherwise hang this job indefinitely.
           npx playwright install chromium
@@ -633,7 +632,7 @@ jobs:
   # with missing or stale assets, and a failed/skipped producer fails the aggregate.
   wasm_assets:
     name: Packaged WASM assets (single producer)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -678,7 +677,7 @@ jobs:
   wasm_foundation:
     name: Direct browser Rust/WASM foundation (wasm32-unknown-unknown)
     needs: wasm_assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -744,7 +743,7 @@ jobs:
       - name: Install Chromium
         timeout-minutes: 10
         run: |
-          # Blacksmith's Ubuntu image carries the supported runner-image browser libraries.
+          # groundbox's Ubuntu 24.04 image is expected to carry the runner-image browser libraries.
           # Keep Chromium artifact installation cached and browser-specific.
           npx playwright install chromium
       - name: Selected frozen geographic native/WASM conformance
@@ -844,7 +843,7 @@ jobs:
     name: Accessibility + cross-browser conformance
     needs: release_surface_changes
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -928,7 +927,7 @@ jobs:
   python_floor:
     name: Python 3.11 floor
     needs: wasm_assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1005,7 +1004,7 @@ jobs:
   benchmark_vs:
     name: Cross-library benchmark (${{ matrix.name }})
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     # The slowest group (native-and-webgl) takes about 5 minutes when installs are
     # healthy; leave room for install retries and a slow runner, not a hang.
     timeout-minutes: 25
@@ -1145,7 +1144,7 @@ jobs:
     name: Benchmark methodology suites
     needs: wasm_assets
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1264,7 +1263,7 @@ jobs:
   benchmark:
     name: Merge and verify benchmark reports
     if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     needs: [benchmark_vs, benchmark_methodology]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1322,7 +1321,7 @@ jobs:
     name: Authored Scene cross-host evidence
     needs: release_surface_changes
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1354,7 +1353,7 @@ jobs:
     name: Source distribution
     needs: [release_surface_changes, wasm_assets]
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1460,7 +1459,7 @@ jobs:
       - benchmark_vs
       - benchmark_methodology
       - benchmark
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1496,9 +1495,9 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - blacksmith-4vcpu-ubuntu-2404
-          - blacksmith-4vcpu-ubuntu-2404-arm
-          - blacksmith-4vcpu-windows-2025
+          - groundbox-4vcpu-ubuntu-2404
+          - groundbox-4vcpu-ubuntu-2404-arm
+          - groundbox-windows-4vcpu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1607,7 +1606,7 @@ jobs:
     name: Install without Rust (clear error)
     needs: release_surface_changes
     if: github.event_name != 'pull_request' || needs.release_surface_changes.outputs.required == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

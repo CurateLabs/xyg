@@ -14,7 +14,7 @@ concurrency:
 jobs:
   detect:
     name: Check for changed main
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     permissions:
       actions: read
       contents: read
@@ -38,7 +38,7 @@ jobs:
   benchmarks:
     name: Run benchmarks
     # Dedicated CodSpeed bare metal keeps base/head runtime identity stable;
-    # Blacksmith's general x64 pool can alternate Intel and AMD generations.
+    # shared x64 runner pools can alternate Intel and AMD generations.
     runs-on: codspeed-macro
     needs: detect
     if: needs.detect.outputs.should_run == 'true'
@@ -119,7 +119,7 @@ jobs:
     # wall-clock artifact evidence: it never invokes CodSpeed or uploads data
     # to CodSpeed, and is absent from PR CI.
     name: Main-only browser evidence (not CodSpeed)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     needs: detect
     if: needs.detect.outputs.should_run == 'true'
     permissions:

@@ -13,7 +13,7 @@ release authorization, or a "main is green" claim runs this check first:
   is not evidence, so it can neither clear nor replace an earlier failed execution. A
   failure blocks until a later *execution* succeeds, and each blocking finding must be
   tracked by an open linked issue (close it only after that later green run);
-* the latest completed push CI run on ``main`` must have concluded ``success`` with at
+* the latest completed manual (workflow_dispatch) CI run on ``main`` must have concluded ``success`` with at
   least one job and no failed, cancelled, or timed-out job; runs still in progress are
   "no evidence yet", never green.
 
@@ -43,7 +43,7 @@ def _parse_time(value: str) -> datetime:
 
 
 def select_ci_run(ci_runs: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    """The latest COMPLETED push run; queued/in-progress runs are not evidence."""
+    """The latest COMPLETED manual run; queued/in-progress runs are not evidence."""
     completed = [run for run in ci_runs if run.get("status") == "completed"]
     return max(completed, key=lambda run: _parse_time(run["createdAt"])) if completed else None
 
@@ -118,7 +118,7 @@ def evaluate(
             f"{str(run.get('headSha'))[:8]}; wait for it to complete"
         )
     if ci_run is None:
-        findings.append("ci.yml: no completed push run on main to inspect")
+        findings.append("ci.yml: no completed manual run on main to inspect")
         return findings
     if ci_run.get("conclusion") != "success":
         findings.append(
@@ -169,7 +169,7 @@ def collect(repo: str) -> dict[str, Any]:
     scheduled = {workflow: _attach_jobs(repo, runs) for workflow, runs in scheduled.items()}
     ci_runs = _gh_json(
         "run", "list", "--repo", repo, "--workflow", "ci.yml", "--branch", "main",
-        "--event", "push", "--limit", "10", "--json", RUN_FIELDS,
+        "--event", "workflow_dispatch", "--limit", "10", "--json", RUN_FIELDS,
     )  # fmt: skip
     selected = select_ci_run(ci_runs)
     ci_jobs: list[dict[str, Any]] = []

@@ -138,8 +138,8 @@ reported).
 
 ## 4. Environment & disclosure protocol
 
-- **Two tiers of numbers:** (a) CI numbers — pinned Blacksmith
-  `blacksmith-4vcpu-ubuntu-2404` runner image,
+- **Two tiers of numbers:** (a) CI numbers — pinned groundbox
+  `groundbox-4vcpu-ubuntu-2404` runner image,
   SwiftShader software GL; reproducible from the repo workflow, labeled
   "CI (software GL)"; (b) reference-hardware numbers — one pinned desktop
   spec (documented CPU/GPU/driver/browser build), labeled as such. Never mix
@@ -325,7 +325,7 @@ and tier discipline applies to them rather than a threshold.
 
 ## 8. CodSpeed simulation modules
 
-**Benchmark assertions gate pull requests (#1008).** Benchmark bodies carry correctness
+**Benchmark assertions gate the manual complete suite (#1008).** Benchmark bodies carry correctness
 assertions and policy oracles (for example the painter fragment limit in
 `crates/xyg-engine/benches/kernels.rs`), but the CodSpeed workflow below is scheduled, so an
 intentional policy change (#945, #897, #901) could leave a stale oracle with green PR CI until the
@@ -342,7 +342,7 @@ without skipping the other `test` results ahead of them (the checker enforces th
 `uv sync --group dev --group codspeed`). Timings stay scheduled; only the
 assertions run before merge.
 
-**Methodology producers and report contract gate merge groups and pull requests (#1005/#1008).**
+**Methodology producers and report contract gate the manual complete suite (#1005/#1008).**
 `benchmark_methodology` and `benchmark` are post-merge evidence (push/dispatch), so a broken
 `bench_workflows.py`, `bench_line.py`, `bench_install.py`, or report shape could otherwise land and
 fail only on `main`. The hard `test` job therefore runs the step `Benchmark methodology contract
@@ -370,7 +370,7 @@ Concurrency admits only the newest main run. The workflow runs
 `simulation` mode on CodSpeed's dedicated `codspeed-macro` bare-metal runner,
 after asserting `xyg.kernels.BACKEND == "native"`. The dedicated runner keeps
 base and head measurements on one stable runtime instead of comparing mixed
-Blacksmith CPU generations. The job
+shared-runner CPU generations. The job
 authenticates to CodSpeed over OIDC (`id-token: write`); it does not read a
 `CODSPEED_TOKEN` repository secret. Simulation counts instructions rather than
 wall time, so browser, install, and cross-library process benchmarks stay out of
