@@ -143,15 +143,19 @@ the requirement. Re-review material changes made after the reviewed diff.
 ## GitHub merge queue
 
 `main` requires the GitHub merge queue. The repository-level ruleset is
-versioned at `.github/merge-queue-ruleset.json`; its queue settings must stay
-compatible with the required `Release surfaces` status check in branch
-protection. The CI workflow handles both `pull_request` and `merge_group`
-events, and merge-group checks are not canceled by concurrency control.
+versioned at `.github/merge-queue-ruleset.json`. No status check is required.
+
+Automatic CI is one short job: `.github/workflows/pr-check.yml` (lint, build,
+Rust tests, core Python tests; ten-minute cap, free GitHub-hosted runner). The
+complete suite, `ci.yml`, is billed and manual-only: run it before a release
+with `gh workflow run ci.yml --ref main`, not per change. Do not add automatic
+triggers or lanes; `make check-ci` enforces this. Run the tests relevant to a
+change locally, since the PR check does not cover browsers, pyplot, wheels,
+Windows, or macOS.
 
 Contributors should use **Merge when ready** / add the pull request to the
-queue after review and required checks pass. Do not merge directly or bypass
-the queue for routine changes. If changing CI, preserve the `merge_group`
-trigger and verify the queue gate with `make check-ci`.
+queue after review and a green PR check. Do not merge directly or bypass the
+queue for routine changes.
 
 `abi_smoke`, `render_smoke_nonumpy`, and `append_stream_smoke` need neither
 numpy nor PyPI — they verify the Python↔Rust ABI and the render client

@@ -52,37 +52,33 @@ preparation documents do not declare an accepted or published `0.6` candidate.
 
 ### Main branch merge queue
 
-`main` requires GitHub's repository-level merge queue. Its versioned policy is
-`.github/merge-queue-ruleset.json`; branch protection continues to require the
-single non-skippable `Release surfaces` aggregate. CI runs for both pull
-requests and `merge_group` checks so the required status is produced for the
-candidate commit GitHub intends to merge. The queue uses squash commits,
-single-entry groups, and one active build to bound CI demand while this suite
-is expensive. Concurrency cancels only superseded `pull_request` runs. Pull requests share one group per ref;
-every other event (merge group, push to `main`, manual dispatch) gets a group of its own keyed by
-the run id (`ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}`). Turning
-`cancel-in-progress` off is not enough: GitHub keeps one running and one pending run per group and
-replaces an older pending run, so a shared group could still drop a main push or merge-group run.
-Each main commit needs a complete `Release surfaces` aggregate (including the post-merge benchmark
-evidence) for the evidence to be trustworthy.
+**Cost rule.** Automatic CI is one job. `pr-check.yml` runs on each pull-request
+push on `ubuntu-24.04`, which is free for this public repository, with a
+ten-minute cap and cancellation of superseded runs. It lints, builds the browser
+client and native core, checks the ABI contract, and runs the Rust unit tests and
+a core Python subset. `ci.yml` (the complete suite), `docs.yml`, and `binder.yml`
+run only on `workflow_dispatch`, because one complete run uses about 100 billed
+runner minutes. `make check-ci` rejects any automatic trigger on those three and
+any second job, matrix, longer timeout, or billed runner in `pr-check.yml`.
 
-Keep the ruleset, branch protection status name, and CI event wiring aligned.
-GitHub does not run `merge_group` checks through the `pull_request` event, and
-missing queue checks block the merge. Contributor instructions are in
-`spec/process/contributing.md`.
+The accepted trade-off: browser, pyplot, wheel, Windows, Pyodide, and benchmark
+regressions are not caught before merge. They surface in the complete suite, so
+run it before every release and fix `main` first if it is red:
 
-`make check-ci` (`scripts/verify_ci_workflow.py` plus its contract tests) validates the
-`push`/`pull_request`/`merge_group` triggers, the `checks_requested` type and non-canceling
-merge-group concurrency, the aggregate's dependency set, per-event applicability, and
-`.github/merge-queue-ruleset.json` (exactly one `merge_queue` rule with the recorded
-parameters on `refs/heads/main`; the only status check any ruleset may require is the single
-`Release surfaces` aggregate). `make check-release-evidence` (read-only) additionally compares
-the live ruleset and branch protection with that file and applies the scheduled-evidence rule
-below. Live read-back recorded 2026-10-19 (`gh api repos/CurateLabs/xyg/rulesets/24050441`
-and `branches/main/protection`): ruleset `main merge queue` active on `refs/heads/main`,
-`SQUASH`, one entry built/merged, `ALLGREEN`, 5-minute wait, 240-minute check timeout, identical
-to the checked-in file; branch protection requires only `Release surfaces` (strict), no
-approving reviews.
+```bash
+gh workflow run ci.yml --ref main
+```
+
+`main` requires GitHub's repository-level merge queue, versioned in
+`.github/merge-queue-ruleset.json` (squash, single-entry groups). Branch
+protection requires no status check as of 2026-12-18 and the queue triggers no
+CI. `ci.yml` runs each get their own concurrency group and are never cancelled.
+
+`make check-ci` (`scripts/verify_ci_workflow.py` plus its contract tests) validates
+those triggers, the aggregate's dependency set, per-event applicability, and the
+ruleset file. `make check-release-evidence` (read-only) additionally compares the
+live ruleset with that file, fails if branch protection requires a status check,
+and applies the scheduled-evidence rule below.
 
 ### Picked-target receipt compatibility in the existing Test job (#36)
 
@@ -109,7 +105,9 @@ remote CI, broad #36/M4/#108 acceptance or an API freeze.
 
 ### Hard and advisory boundary (#1008)
 
-`Release surfaces` is the one required status. Its inventory lives in
+`Release surfaces` is the aggregate status of the manual `ci.yml` run; nothing requires it
+for merging. The per-event columns below apply only if automatic triggers are restored: today
+only `workflow_dispatch` occurs. Its inventory lives in
 `scripts/verify_release_surface_results.py`; `scripts/verify_ci_workflow.py` fails the build
 when `ci.yml` and that inventory disagree, when any `ci.yml` job is unclassified, when a job
 uses `continue-on-error`, or when a simulated failure of any applicable job does not fail the
@@ -166,9 +164,9 @@ the evidence jobs must have every one succeed; a run whose detector skipped them
 (`codspeed_should_run.py` saw an earlier success on the same commit) is no evidence, so it cannot
 clear an earlier failed execution (for example success on S, failed manual rerun on S, then a
 skipped scheduled run that concludes `success`). The check also blocks when the newest run is older
-than three days or no run ever executed the evidence jobs; while a `ci.yml` push run on
+than three days or no run ever executed the evidence jobs; while a manual `ci.yml` run on
 `main` is still queued or in progress (no evidence yet, never green); and unless the latest
-completed `ci.yml` push run concluded `success` at run level, has at least one job (a zero-job
+completed manual `ci.yml` run concluded `success` at run level, has at least one job (a zero-job
 startup failure is no evidence), and has no failed, cancelled, or timed-out job (including the
 pre-#1008 advisory jobs). Because an in-progress main run is reported as blocking ("no evidence yet"), a
 readiness check run while main CI is still going will fail and must be repeated after the run
@@ -179,7 +177,7 @@ CurateLabs/xyg is a permanently divergent product repository, not a deployment
 branch of `reflex-dev/xy`. CI therefore retains only workflows whose external
 integrations are owned or explicitly controlled by CurateLabs:
 
-- Every Actions job except the CodSpeed performance job, the npm
+- Every Actions job except the pull-request check, the CodSpeed performance job, the npm
   trusted-publishing job, and the manual ceiling sweep runs on a pinned,
   fixed-size [groundbox.dev](https://groundbox.dev) runner
   (`groundbox-4vcpu-ubuntu-2404`, `groundbox-4vcpu-ubuntu-2404-arm`,
@@ -187,7 +185,8 @@ integrations are owned or explicitly controlled by CurateLabs:
   image is `groundbox-4vcpu-ubuntu-2404`. No workflow may use a GitHub-hosted
   runner alias, an auto-sized `groundbox`/`groundbox-auto-*` label, or another
   runner fleet. npm trusted publishing only accepts GitHub-hosted runners, so the
-  OIDC-only `publish-npm` job alone stays on `ubuntu-latest`. `ci.yml`,
+  OIDC-only `publish-npm` job stays on `ubuntu-latest`; `pr-check.yml` uses the free
+  `ubuntu-24.04` runner. `ci.yml`,
   `docs.yml`, and `binder.yml` are hard verification paths.
   Binder builds locally with repo2docker. The main CI test job runs the graph,
   complete Node host, and chart-scale/pyramid checks directly with Cargo,

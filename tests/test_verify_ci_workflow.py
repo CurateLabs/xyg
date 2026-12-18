@@ -1103,7 +1103,6 @@ def test_ci_pr_lane_policy_rejects_filters_required_skips_and_breadth_prs(
 ) -> None:
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     mutations = (
-        ("  pull_request:\n", '  pull_request:\n    paths-ignore: ["docs/**"]\n'),
         (
             "  test:\n    name: Test (Rust + Python + JS)\n",
             "  test:\n    name: Test (Rust + Python + JS)\n"
@@ -1132,21 +1131,81 @@ def test_ci_pr_lane_policy_rejects_filters_required_skips_and_breadth_prs(
         assert errors
 
 
-def test_ci_merge_queue_policy_rejects_missing_trigger_and_canceling_runs(
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "  pull_request:\n",
+        "  merge_group:\n",
+        '  push:\n    branches: ["main"]\n',
+        '  schedule:\n    - cron: "0 0 * * *"\n',
+    ],
+)
+def test_ci_rejects_automatic_triggers(tmp_path: Path, trigger: str) -> None:
+    for name in ("ci.yml", "docs.yml", "binder.yml"):
+        workflows = tmp_path / name
+        workflows.mkdir()
+        path = workflows / name
+        source = Path(".github/workflows", name).read_text(encoding="utf-8")
+        mutated = source.replace("  workflow_dispatch:\n", "  workflow_dispatch:\n" + trigger, 1)
+        assert mutated != source
+        path.write_text(mutated, encoding="utf-8")
+        errors = (
+            verify_ci_workflow.validate_ci_workflow(path)
+            if name == "ci.yml"
+            else verify_ci_workflow.validate_workflow_hosting_policy(workflows)
+        )
+        assert any("manual-only" in error for error in errors), (name, errors)
+
+
+def test_pr_check_accepts_the_checked_in_workflow() -> None:
+    assert verify_ci_workflow.validate_pr_check_workflow() == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("  pull_request:\n", "  pull_request:\n  push:\n", "only on pull_request"),
+        ("  pull_request:\n", "  pull_request:\n  merge_group:\n", "only on pull_request"),
+        ("runs-on: ubuntu-24.04", "runs-on: groundbox-4vcpu-ubuntu-2404", "runs-on"),
+        ("timeout-minutes: 10", "timeout-minutes: 60", "timeout-minutes"),
+        ("    timeout-minutes: 10\n", "", "timeout-minutes"),
+        ("cancel-in-progress: true", "cancel-in-progress: false", "superseded"),
+        (
+            "    timeout-minutes: 10\n",
+            "    timeout-minutes: 10\n    strategy:\n      matrix:\n        n: [1, 2]\n",
+            "strategy",
+        ),
+        (
+            "jobs:\n",
+            "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n",
+            "exactly one job",
+        ),
+    ],
+)
+def test_pr_check_rejects_growth(tmp_path: Path, old: str, new: str, message: str) -> None:
+    source = Path(".github/workflows/pr-check.yml").read_text(encoding="utf-8")
+    assert source.count(old) == 1
+    path = tmp_path / "pr-check.yml"
+    path.write_text(source.replace(old, new), encoding="utf-8")
+    errors = verify_ci_workflow.validate_pr_check_workflow(path)
+    assert any(message in error for error in errors), errors
+
+
+def test_free_hosted_runner_is_scoped_to_the_pr_check_job(tmp_path: Path) -> None:
+    block = "jobs:\n  check:\n    runs-on: ubuntu-24.04\n    steps: []\n"
+    (tmp_path / "pr-check.yml").write_text(block, encoding="utf-8")
+    assert verify_ci_workflow.validate_workflow_hosting_policy(tmp_path) == []
+    (tmp_path / "other.yml").write_text(block, encoding="utf-8")
+    assert verify_ci_workflow.validate_workflow_hosting_policy(tmp_path)
+
+
+def test_ci_concurrency_policy_rejects_canceling_runs(
     tmp_path: Path,
 ) -> None:
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-    trigger = "  merge_group:\n    types: [checks_requested]\n"
     cancel = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
-    assert trigger in workflow and cancel in workflow
+    assert cancel in workflow
     mutations = (
-        (trigger, "", "must report required checks for merge_group"),
-        (trigger, "  merge_group:\n    types: [destroyed]\n", "must handle checks_requested"),
-        (
-            trigger,
-            "  merge_group:\n    types: [checks_requested]\n    types: [destroyed]\n",
-            "must handle checks_requested",
-        ),
         (cancel, "  cancel-in-progress: true\n", "must cancel only superseded pull_request"),
         (
             cancel,
@@ -1161,21 +1220,6 @@ def test_ci_merge_queue_policy_rejects_missing_trigger_and_canceling_runs(
         errors = verify_ci_workflow.validate_ci_workflow(path)
 
         assert any(message in error for error in errors), (index, errors)
-
-
-def test_ci_rejects_non_main_automatic_push_branches(tmp_path: Path) -> None:
-    cases = ((Path(".github/workflows/ci.yml"), verify_ci_workflow.validate_ci_workflow),)
-    for index, (source, validate) in enumerate(cases):
-        workflow = source.read_text(encoding="utf-8")
-        path = tmp_path / f"push-branches-{index}.yml"
-        path.write_text(
-            workflow.replace('branches: ["main"]', 'branches: ["main", "claude/**"]', 1),
-            encoding="utf-8",
-        )
-
-        errors = validate(path)
-
-        assert any("push trigger" in error and "branches" in error for error in errors)
 
 
 def test_final_coderabbit_policy_rejects_auto_review_and_workflow_bypasses(
@@ -4238,7 +4282,7 @@ def test_merge_queue_ruleset_rejects_drift_and_duplicate_required_statuses(tmp_p
 
 def test_live_readback_compares_ruleset_and_branch_protection() -> None:
     local = _ruleset()
-    protection = {"required_status_checks": {"contexts": ["Release surfaces"]}}
+    protection: dict = {}
 
     def fetcher(live: dict, protected: dict):
         def fetch(path: str):

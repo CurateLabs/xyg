@@ -52,7 +52,7 @@ def _scheduled(**latest: str) -> dict[str, list[dict]]:
 GREEN_JOBS = [{"name": "Release surfaces", "conclusion": "success"}]
 CI_RUN = {
     "databaseId": 9,
-    "event": "push",
+    "event": "workflow_dispatch",
     "status": "completed",
     "conclusion": "success",
     "headSha": "4e27ef4b0e1a",
@@ -199,7 +199,7 @@ def test_failed_main_ci_jobs_block_even_when_the_aggregate_is_green() -> None:
     assert len(findings) == 2
     assert "Matplotlib 3.11 reference compatibility" in findings[0]
     assert gate.evaluate(scheduled=_scheduled(), ci_runs=[], ci_jobs=[], now=NOW) == [
-        "ci.yml: no completed push run on main to inspect"
+        "ci.yml: no completed manual run on main to inspect"
     ]
 
 
@@ -227,7 +227,7 @@ def test_cli_replays_fixture_and_exits_nonzero_when_blocked(tmp_path: Path, caps
     assert gate.main(["--fixture", str(tmp_path / "absent.json")]) == 2
 
 
-def test_latest_completed_push_run_is_selected_not_the_newest_in_progress_one() -> None:
+def test_latest_completed_manual_run_is_selected_not_the_newest_in_progress_one() -> None:
     older = {**CI_RUN, "databaseId": 1, "createdAt": "2026-10-18T12:00:00Z"}
     newest_in_progress = {
         **CI_RUN,
@@ -255,7 +255,7 @@ def test_in_progress_main_run_is_no_evidence_yet_not_green() -> None:
 
     only_pending = gate.evaluate(scheduled=_scheduled(), ci_runs=[pending], ci_jobs=[], now=NOW)
     assert any("no evidence yet" in f for f in only_pending)
-    assert any("no completed push run" in f for f in only_pending)
+    assert any("no completed manual run" in f for f in only_pending)
 
 
 def test_run_level_conclusion_must_be_success_even_with_green_jobs() -> None:

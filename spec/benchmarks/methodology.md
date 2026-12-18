@@ -325,7 +325,7 @@ and tier discipline applies to them rather than a threshold.
 
 ## 8. CodSpeed simulation modules
 
-**Benchmark assertions gate pull requests (#1008).** Benchmark bodies carry correctness
+**Benchmark assertions gate the manual complete suite (#1008).** Benchmark bodies carry correctness
 assertions and policy oracles (for example the painter fragment limit in
 `crates/xyg-engine/benches/kernels.rs`), but the CodSpeed workflow below is scheduled, so an
 intentional policy change (#945, #897, #901) could leave a stale oracle with green PR CI until the
@@ -342,7 +342,7 @@ without skipping the other `test` results ahead of them (the checker enforces th
 `uv sync --group dev --group codspeed`). Timings stay scheduled; only the
 assertions run before merge.
 
-**Methodology producers and report contract gate merge groups and pull requests (#1005/#1008).**
+**Methodology producers and report contract gate the manual complete suite (#1005/#1008).**
 `benchmark_methodology` and `benchmark` are post-merge evidence (push/dispatch), so a broken
 `bench_workflows.py`, `bench_line.py`, `bench_install.py`, or report shape could otherwise land and
 fail only on `main`. The hard `test` job therefore runs the step `Benchmark methodology contract

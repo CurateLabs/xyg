@@ -1,39 +1,7 @@
 name: Docs
 
+# Manual-only; pr-check.yml is the automatic gate.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "docs/**"
-      - "js/**"
-      - "python/**"
-      - "crates/**"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - "hatch_build.py"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package-lock.json"
-      - "scripts/verify_docs_quickstart.py"
-      - ".pre-commit-config.yaml"
-      - ".github/workflows/docs.yml"
-  pull_request:
-    paths:
-      - "docs/**"
-      - "js/**"
-      - "python/**"
-      - "crates/**"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - "hatch_build.py"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package-lock.json"
-      - "scripts/verify_docs_quickstart.py"
-      - ".pre-commit-config.yaml"
-      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:

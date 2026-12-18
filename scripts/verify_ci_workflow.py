@@ -27,6 +27,7 @@ except ModuleNotFoundError:  # imported by tests from the repository root
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RULESET = ROOT / ".github" / "merge-queue-ruleset.json"
 DEFAULT_CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+DEFAULT_PR_CHECK_WORKFLOW = ROOT / ".github" / "workflows" / "pr-check.yml"
 DEFAULT_CODSPEED_WORKFLOW = ROOT / ".github" / "workflows" / "codspeed.yml"
 DEFAULT_DENSITY_WORKFLOW = ROOT / ".github" / "workflows" / "density-100m.yml"
 DEFAULT_CEILING_WORKFLOW = ROOT / ".github" / "workflows" / "ceiling-benchmark.yml"
@@ -73,6 +74,9 @@ ALLOWED_RUNNERS = {
 # 48 GB RAM; groundbox's largest macOS runner has 12 GB.
 CEILING_RUNNER = "blacksmith-12vcpu-macos-15"
 CODSPEED_HOSTED_RUNNER = "codspeed-macro"
+# The automatic pull-request job runs on GitHub's standard runner, which is free
+# for this public repository.
+PR_CHECK_RUNNER = "ubuntu-24.04"
 
 
 def validate_milestone_governance(
@@ -1085,6 +1089,16 @@ def _workflow_trigger_block(text: str, trigger: str) -> Optional[str]:
     return _unique_mapping_block(on_block, trigger, indent=2)
 
 
+def _workflow_triggers(text: str) -> set[str]:
+    """Event names in the unique top-level ``on`` mapping; unsafe keys become ``?``."""
+    block = _unique_mapping_block(text, "on", indent=0) or ""
+    return {
+        "?" if unsafe or key is None else key
+        for indent, key, unsafe in _yaml_mapping_keys(block)
+        if indent == 2
+    }
+
+
 def _require_trigger_with_direct_option(
     errors: list[str],
     text: str,
@@ -1571,10 +1585,8 @@ def validate_live_readback(
         if isinstance(protection, dict)
         else None
     )
-    if contexts != [AGGREGATE_STATUS_NAME]:
-        errors.append(
-            f"live branch protection must require only {AGGREGATE_STATUS_NAME!r}, found {contexts}"
-        )
+    if contexts:
+        errors.append(f"live branch protection must not require status checks, found {contexts}")
     return errors
 
 
@@ -1807,6 +1819,33 @@ def _require_pipefail_for_piped_steps(errors: list[str], text: str, label: str) 
                 )
 
 
+def validate_pr_check_workflow(path: Path = DEFAULT_PR_CHECK_WORKFLOW) -> list[str]:
+    """Keep automatic CI to one short, free, superseding pull-request job."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return [f"cannot read PR check workflow {path}: {exc}"]
+    errors: list[str] = []
+    if _workflow_triggers(text) != {"pull_request"}:
+        errors.append("PR check must run only on pull_request")
+    jobs = _job_blocks(text)
+    if set(jobs) != {"check"}:
+        errors.append("PR check must contain exactly one job named 'check'")
+    job = jobs.get("check", "")
+    for key, expected in (("runs-on", PR_CHECK_RUNNER), ("timeout-minutes", "10")):
+        values, unsafe = _direct_yaml_key_values(job, key, indent=4)
+        if unsafe or values != [expected]:
+            errors.append(f"PR check job must use {key}: {expected}")
+    for key in ("strategy", "continue-on-error"):
+        if _has_yaml_key(job, key, indent=4):
+            errors.append(f"PR check job must not use {key}")
+    concurrency = _unique_mapping_block(text, "concurrency", indent=0) or ""
+    cancel, unsafe = _direct_yaml_key_values(concurrency, "cancel-in-progress", indent=2)
+    if unsafe or cancel != ["true"]:
+        errors.append("PR check must cancel superseded runs")
+    return errors
+
+
 def validate_ci_workflow(path: Path = DEFAULT_CI_WORKFLOW) -> list[str]:
     try:
         text = path.read_text(encoding="utf-8")
@@ -1823,21 +1862,10 @@ def validate_ci_workflow(path: Path = DEFAULT_CI_WORKFLOW) -> list[str]:
         errors.append("CI workflow must not set a top-level environment for hard-gate jobs")
     if _has_shell_init_environment(text):
         errors.append("CI workflow must not set shell-init environment variables")
-    _require_trigger_with_direct_option(errors, text, "CI", "push", "branches", '["main"]')
-    pull_request = _workflow_trigger_block(text, "pull_request")
-    if pull_request is None:
-        errors.append("CI workflow must run for every pull request")
-    elif _direct_yaml_key_count(pull_request, "paths", indent=4) or _direct_yaml_key_count(
-        pull_request, "paths-ignore", indent=4
-    ):
-        errors.append("CI pull_request trigger must not use path filters")
-    merge_group = _workflow_trigger_block(text, "merge_group")
-    if merge_group is None:
-        errors.append("CI workflow must report required checks for merge_group events")
-    else:
-        types_values, types_unsafe = _direct_yaml_key_values(merge_group, "types", indent=4)
-        if types_unsafe or types_values != ["[checks_requested]"]:
-            errors.append("CI merge_group trigger must handle checks_requested")
+    if _workflow_triggers(text) != {"workflow_dispatch"}:
+        errors.append(
+            "CI workflow must be manual-only (workflow_dispatch); pr-check.yml is the automatic gate"
+        )
     concurrency = _unique_mapping_block(text, "concurrency", indent=0)
     cancel_values, cancel_unsafe = _direct_yaml_key_values(
         concurrency or "", "cancel-in-progress", indent=2
@@ -4474,6 +4502,7 @@ def validate_all_workflows(
         *validate_workflow_hosting_policy(),
         *validate_merge_queue_ruleset(ruleset_path),
         *validate_ci_workflow(ci_path),
+        *validate_pr_check_workflow(),
         *validate_codspeed_workflow(codspeed_path),
         *validate_density_workflow(density_path),
         *validate_ceiling_workflow(ceiling_path),
@@ -4493,15 +4522,10 @@ def validate_workflow_hosting_policy(
         except OSError as exc:
             errors.append(f"cannot read workflow {path}: {exc}")
             continue
-        if path.name == "binder.yml":
-            on_block = _unique_mapping_block(text, "on", indent=0) or ""
-            triggers = {
-                key
-                for indent, key, unsafe in _yaml_mapping_keys(on_block)
-                if indent == 2 and not unsafe
-            }
-            if "pull_request" in triggers or not {"push", "workflow_dispatch"}.issubset(triggers):
-                errors.append(f"{path} breadth workflow must run only on push/manual events")
+        if path.name in {"binder.yml", "docs.yml"} and _workflow_triggers(text) != {
+            "workflow_dispatch"
+        }:
+            errors.append(f"{path} breadth workflow must be manual-only")
         normalized_shell = re.sub(r"\\\s*\n\s*", " ", text)
         if re.search(
             r"playwright\s+install(?:\s+[^\n]*?)?\s+--with-deps(?:\s|$)",
@@ -4563,12 +4587,16 @@ def validate_workflow_hosting_policy(
                 and job_name == "ceiling"
                 and runner == CEILING_RUNNER
             )
+            pr_check_hosted = (
+                path.name == "pr-check.yml" and job_name == "check" and runner == PR_CHECK_RUNNER
+            )
             if (
                 runner != "${{ matrix.os }}"
                 and runner not in ALLOWED_RUNNERS
                 and not codspeed_hosted
                 and not npm_trusted_hosted
                 and not ceiling_billed
+                and not pr_check_hosted
             ):
                 errors.append(
                     f"{path} job {job_name} must use an approved groundbox runner or the "
@@ -4614,6 +4642,8 @@ def validate_workflow_hosting_policy(
                 code,
             ):
                 if trusted_npm_alias and code.strip() == "runs-on: ubuntu-latest":
+                    continue
+                if path.name == "pr-check.yml" and code.strip() == f"runs-on: {PR_CHECK_RUNNER}":
                     continue
                 errors.append(
                     f"{path}:{lineno} workflow contains a GitHub-hosted runner alias; "
@@ -4670,6 +4700,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         checked = [
             args.ci_workflow,
+            DEFAULT_PR_CHECK_WORKFLOW,
             args.codspeed_workflow,
             DEFAULT_DENSITY_WORKFLOW,
             DEFAULT_CEILING_WORKFLOW,

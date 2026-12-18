@@ -1,11 +1,10 @@
 name: CI
 
+# The complete suite is manual-only: one run is ~100 billed runner minutes.
+# pr-check.yml is the automatic gate. Run this before a release:
+#   gh workflow run ci.yml --ref main
+# The per-event job conditions below are kept so triggers can be restored.
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
 
 # Limit every job to the only repository permission needed by this workflow.

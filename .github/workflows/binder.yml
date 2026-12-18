@@ -11,13 +11,6 @@ name: Binder
 # XYG_REQUIRE_CARGO. Wider source changes (crates/, js/) are already gated by the
 # wheel-building CI jobs and don't warrant this build's cost per PR.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - ".binder/**"
-      - ".github/workflows/binder.yml"
-      - "pyproject.toml"
-      - "hatch_build.py"
   workflow_dispatch:
 
 permissions:
