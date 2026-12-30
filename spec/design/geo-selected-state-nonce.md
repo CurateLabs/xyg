@@ -94,7 +94,7 @@ alone does not close #50/#39 or claim public live integration.
 
 ## Validation and release wiring
 
-The native and direct-WASM CI lanes run `geo-selected-state-nonce.test.mjs`
+The Node lane of `scripts/pre-push.sh` runs `geo-selected-state-nonce.test.mjs`
 after fresh paired artifact packaging alongside the existing hierarchy owner
 controls. The Node package test list includes the same file. Python discovery
 includes `tests/test_geo_selected_state_nonce.py`. Generated selected-wire and

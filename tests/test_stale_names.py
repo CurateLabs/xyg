@@ -355,18 +355,10 @@ def test_structural_identity_honors_the_documented_line_marker(tmp_path: Path) -
     assert check_stale_names.check_stale_names(tmp_path) == []
 
 
-def test_ci_core_checkout_is_outside_product_audits_without_exempting_product_files(
+def test_build_output_is_outside_product_audits_without_exempting_product_files(
     tmp_path: Path,
 ) -> None:
-    yaml = pytest.importorskip("yaml")
-
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    checkout = next(
-        step
-        for step in workflow["jobs"]["test"]["steps"]
-        if step.get("name") == "Fetch Core-owned schema and algorithm registries"
-    )
-    external = tmp_path / checkout["with"]["path"]
+    external = tmp_path / "target/core-contracts"
     # The same manifest reference is legitimate in Core, stale in the product.
     content = '[lib]\npath = "src/lib.rs"\n'  # src/lib.rs ABI rejection probe
     for relative in (

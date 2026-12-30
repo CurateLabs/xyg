@@ -3,7 +3,6 @@
 import asyncio
 from contextlib import contextmanager
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -349,25 +348,3 @@ def test_refusal_echoes_sequence_without_mutating_accepted_predicate_or_intent()
         assert sent[-1][0]["seq"] == 2
         assert sent[-1][0]["selection"] == previous
         assert figure.view_state()["selection"] == previous
-
-
-@pytest.mark.parametrize(
-    "replacement",
-    [
-        "# node scripts/graph_notebook_regions_smoke.mjs",
-        "node scripts/graph_notebook_regions_smoke.mjs || true",
-        "XYG_GRAPH_REGION_DPR=2 node scripts/graph_notebook_regions_smoke.mjs",
-    ],
-)
-def test_required_notebook_regions_command_cannot_be_removed_or_masked(tmp_path, replacement):
-    from scripts.classify_release_surface import classify
-    from scripts.verify_ci_workflow import validate_workflow
-
-    for name in ("tests/notebook_graph_regions.ipynb", "scripts/graph_notebook_regions_smoke.mjs"):
-        assert classify([name])
-    workflow = Path(".github/workflows/ci.yml").read_text()
-    before = "          node scripts/graph_notebook_regions_smoke.mjs\n"
-    assert before in workflow
-    broken = tmp_path / "ci.yml"
-    broken.write_text(workflow.replace(before, "          " + replacement + "\n", 1))
-    assert any("Native graph notebook regions" in error for error in validate_workflow(broken))

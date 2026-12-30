@@ -2,7 +2,7 @@
 """Programmatic equal-window comparison, separate from legacy real-wheel UX.
 
 32 explicit shared windows, fixed fresh-host repetitions; no gesture claim.
-Large allocations require the existing manual/main Blacksmith macOS M4 lane.
+Large allocations require the manual main lane on a macOS machine with 44 GB or more.
 """
 
 from __future__ import annotations

@@ -372,7 +372,7 @@ surface Rust's reasons; no host adds admission or layout policy.
   title-angle fact): both y and y2 titles now default to −90°, which changes the
   interactive y2 title from reading top to bottom to reading bottom to top.
   Pinned by the rendered-transform assertion in
-  `tests/browser/wasm_foundation_page.mjs` (CI job `wasm_foundation`). An authored
+  `tests/browser/wasm_foundation_page.mjs` (WASM lane of the pre-push gate). An authored
   `label_angle` still wins.
 - **Empty `tick_values` means automatic.** `xyg_scene_chrome_pack` has always
   treated a zero-length major list as "not authored" for the primary y and x axes

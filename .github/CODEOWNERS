@@ -7,8 +7,7 @@
 /spec/abi/ @CurateLabs/curate-labs-tech
 /spec/wasm/ @CurateLabs/curate-labs-tech
 /.github/workflows/ @CurateLabs/curate-labs-tech
-/scripts/classify_release_surface.py @CurateLabs/curate-labs-tech
-/scripts/verify_release_surface_results.py @CurateLabs/curate-labs-tech
+/scripts/pre-push.sh @CurateLabs/curate-labs-tech
 /scripts/verify_ci_workflow.py @CurateLabs/curate-labs-tech
 /SECURITY.md @CurateLabs/curate-labs-tech
 /hatch_build.py @CurateLabs/curate-labs-tech

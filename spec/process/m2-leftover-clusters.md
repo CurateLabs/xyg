@@ -25,8 +25,8 @@ omit-field extras as M2 complete. Remaining close work is
 
 - One leftover cluster per pull request.
 - Do not stack further ABI slices onto [PR #286](https://github.com/curatelabs/xyg/pull/286).
-- Wait until the **current HEAD** required checks are green (Test, WASM
-  foundation, Python 3.11 floor) before the next push on the same ref.
+- The pre-push gate (`scripts/pre-push.sh`) passes on the **current HEAD**,
+  and the required **Release surfaces** check is green, before merge.
 - Close the **child** when that leftover is Scene-owned with differentials,
   or when spec+tests record it as a bounded fail-closed contract.
 - Close the **parent** only when every child is closed.

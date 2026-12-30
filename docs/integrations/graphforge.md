@@ -209,7 +209,7 @@ uv run python scripts/consumer_apps_smoke.py --chromium /path/to/chromium
 The latter builds and verifies a wheel, installs the locked consumer group in
 a clean environment, and checks actual graph paint, static previews, downloads
 against direct-host hashes, deterministic reruns, local assets, and iframe
-context retirement. It reuses the existing required Release surfaces job.
+context retirement. It runs in the pre-push gate.
 See the [consumer specification](https://github.com/CurateLabs/xyg/blob/main/spec/design/application-consumers.md)
 for evidence and boundaries. This bounded #1016 slice does not establish
 full #36/#934/#935 acceptance or a final release cohort.

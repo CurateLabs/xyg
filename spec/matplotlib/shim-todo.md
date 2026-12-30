@@ -52,7 +52,7 @@ evidence is not oversold:
 - `tests/pyplot/test_reference_corpus.py` runs all 54 corpus scripts through
   both engines in isolated subprocesses. Each engine must emit a nonblank PNG;
   normalized ink density and rendered bounding-box geometry are compared.
-  The dedicated CI job installs the released `matplotlib==3.11.0` wheel.
+  The pyplot lane of `scripts/pre-push.sh` installs the released `matplotlib==3.11.0` wheel.
 - `test_reference_semantics.py` compares xy against Matplotlib for line
   data/colors/color-cycle, bar geometry, histogram counts/edges (including
   density/cumulative/stacked/weights), image extent/origin/clim, and axis
@@ -90,7 +90,7 @@ The shim can be called complete for ordinary 2-D scripts when:
 - [x] Every documented supported call has geometry and return-value tests, not
       only an `hasattr` check.
 - [x] The same compatibility corpus runs against xy and the pinned Matplotlib
-      reference in CI.
+      reference before every push that affects it.
 - [x] Material data, limits, bins, levels, labels, container shapes, and image
       dimensions are compared with Matplotlib where exact parity is intended.
 - [x] A representative visual suite performs perceptual/difference checks,
@@ -99,14 +99,14 @@ The shim can be called complete for ordinary 2-D scripts when:
       documented as an approximation, or rejected with a helpful error.
 - [x] The common state, axes, figure, and mutation APIs listed in the P1/P2
       sections below work without installing Matplotlib.
-- [x] Optional support for real Matplotlib objects is tested in a dedicated CI
+- [x] Optional support for real Matplotlib objects is tested in a dedicated
       environment.
 - [x] Public compatibility boundaries and intentional exclusions are current
       in both this document and `spec/matplotlib/compat.md`.
 
 ## P0 — make the compatibility claim measurable
 
-- [x] Add a CI job with the pinned/reference-compatible Matplotlib installed so
+- [x] Add a gate lane with the pinned/reference-compatible Matplotlib installed so
       the seven skipped tests in `test_launch_compat.py` always run.
 - [x] Run every corpus script through both `xyg.pyplot` and
       `matplotlib.pyplot`; isolate process-global pyplot state between cases.
@@ -618,13 +618,11 @@ streamplot
 - Corpus coverage credits calls only on receivers traced to
   `subplots`/`gca`/... — but the names `ax`/`axes` are trusted
   unconditionally, so it is a naming heuristic, not type resolution.
-- Reference CI installs the released `matplotlib==3.11.0` wheel and asserts
-  the version; all reference tests run (0 skipped) locally and in CI. The
+- The pyplot lane installs the released `matplotlib==3.11.0` wheel and asserts
+  the version; all reference tests run (0 skipped). The
   former snapshot↔upstream-checkout comparison no longer runs anywhere: the
   `v3.11.0-348-gbde111fb4e` pin recorded in the snapshot is informational
-  only. `verify_ci_workflow.py` is step-local but still substring-based
-  within a step (an `echo`-prefixed or commented-out command inside the right
-  step still passes).
+  only.
 
 ### Export options
 

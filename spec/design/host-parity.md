@@ -2119,7 +2119,7 @@ selection-mask validity, preserved generic presentation and event semantics.
 The private GraphSession wrapper is unchanged. The later notebook identity
 projection subsection below records the bounded UUID integration; full public
 GraphSession interaction remains future work. The real five-node/two-widget notebook
-smoke runs within the existing Release surfaces `test` job. It does not prove
+smoke runs in the Jupyter notebook lane of `scripts/pre-push.sh`. It does not prove
 required rendered ladder budgets, every notebook frontend, UUID box/lasso/export
 parity, competitor leadership or #35/#36/#1015 closure. The R1 geometry-only
 candidate is superseded; its receipt remains historical evidence.
@@ -2239,8 +2239,8 @@ region journeys and full accessibility remain open.
 The [desktop notebook contract](graph-session-python-transport.md#vs-code-jupyter-desktop-qualification-2026-11-10)
 qualifies the unchanged public fixture in VS Code 1.103.2/Jupyter extension
 2025.7.0 on Linux x86_64, using the same native channel and generated ChartView.
-The pinned application/extension installer, strict sidecar verifier and existing
-Release surfaces job bind actual cell execution, trusted unfinished input,
+The pinned application/extension installer, strict sidecar verifier and the
+pre-push gate bind actual cell execution, trusted unfinished input,
 canonical routed/layered identity, GPU masks, Node parity and direct-owner
 cleanup. Installed files and every used widget module have byte identities.
 Host bootstrap traffic is disclosed; this is not offline or all-network evidence.

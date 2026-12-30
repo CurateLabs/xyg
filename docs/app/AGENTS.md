@@ -23,7 +23,8 @@ browser WASM. Distinguish measured results, supported features, and goals.
 Application consumers use Streamlit/Python or Node/vanilla TypeScript as described
 in `spec/design/application-consumers.md`. No framework adapter ships in the SDK.
 
-Run the commands in README.md. CI checks the static site, links, Markdown/API
-exports, and real charts in Chromium and retains a build artifact. Publishing
+Run the commands in README.md. The pre-push gate checks the static site, links,
+Markdown/API exports, and real charts in Chromium. The manual docs workflow does the
+same and retains a build artifact. Publishing
 requires an explicitly configured owned HTTPS URL; do not invent a public docs
 domain or add deployment credentials.

@@ -1,39 +1,7 @@
 name: Docs
 
+# Manual only. scripts/pre-push.sh runs the same checks before a push.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "docs/**"
-      - "js/**"
-      - "python/**"
-      - "crates/**"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - "hatch_build.py"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package-lock.json"
-      - "scripts/verify_docs_quickstart.py"
-      - ".pre-commit-config.yaml"
-      - ".github/workflows/docs.yml"
-  pull_request:
-    paths:
-      - "docs/**"
-      - "js/**"
-      - "python/**"
-      - "crates/**"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - "hatch_build.py"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package-lock.json"
-      - "scripts/verify_docs_quickstart.py"
-      - ".pre-commit-config.yaml"
-      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
@@ -46,7 +14,7 @@ concurrency:
 jobs:
   quality:
     name: Starlight docs build and verification
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

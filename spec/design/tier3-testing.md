@@ -208,7 +208,7 @@ The structural harness and negative fixtures above cover bounded I/O failure,
 append refusal/rebuild, predicate bypass, and shared-budget pressure. The
 [distinct colored-spill mode](density-spill-evidence.md) reuses #876's
 supervisor for mapped source, repeated pans/adjacent zooms and count/color
-oracles. Its PR control and scheduled/manual workflow commands are implemented;
+oracles. Its pre-push control and manual workflow commands are implemented;
 actual main runs 40055564684 and 40063864999 retain the 100M kernel latency
 result. The host report explicitly records browser coverage as not run; the
 second run's separate [same-source companion](density-spill-browser-evidence.md)
@@ -281,7 +281,7 @@ Reproduce with `cargo test -p xyg-engine chunked_columns -- --nocapture`, then
 pytest tests/test_chunked_columns.py -q`, and with Node 22 and the same explicit
 native library `node --test packages/xy-node/test/chunked-columns.test.mjs`.
 These are bounded correctness proofs, not larger-than-RAM or competitive timing
-claims. Existing scheduled/manual infrastructure remains the scale authority.
+claims. The manual workflow remains the scale authority.
 
 The local canonical reuse regression also exercises 32,768 valid four-row
 chunks: cold reads, warm interior overlap, exact row IDs, doubly linked LRU

@@ -1,23 +1,11 @@
 name: Binder
 
-# Nothing else in CI builds a Binder image, so this is the only check with
-# real signal on `.binder/`: it catches unsolvable conda specs and a broken
-# postBuild outright, where the unit test can only assert file structure.
-# Scoped to `.binder/` changes because the build compiles the native core and
-# render client from source inside the image (several minutes, uncached).
-# pyproject.toml and hatch_build.py are included because the image build
-# consumes their contracts directly: requires-python must stay satisfiable by
-# environment.yml's interpreter pin, and the hatch hook is what honors
-# XYG_REQUIRE_CARGO. Wider source changes (crates/, js/) are already gated by the
-# wheel-building CI jobs and don't warrant this build's cost per PR.
+# Manual only. Nothing else builds a Binder image: this catches unsolvable conda
+# specs and a broken postBuild, where the unit test can only assert file
+# structure. Run it after changing `.binder/`, `pyproject.toml`, or
+# `hatch_build.py`; the build compiles the native core and the render client
+# from source inside the image, so it takes several minutes.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - ".binder/**"
-      - ".github/workflows/binder.yml"
-      - "pyproject.toml"
-      - "hatch_build.py"
   workflow_dispatch:
 
 permissions:
@@ -30,7 +18,7 @@ concurrency:
 jobs:
   repo2docker:
     name: repo2docker builds the Binder image
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

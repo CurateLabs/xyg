@@ -16,14 +16,17 @@ the hard-won production invariants while the chart surface grows.
 
 ## Merging pull requests
 
+The tests run on your machine, in the pre-push hook. CI runs only quick static
+checks, so a green pull request does not show that the tests passed. Read
+[Local gate](../design/build-ci.md#local-gate) before your first push.
+
 `main` is protected by a GitHub merge queue. Once review and the required
 `Release surfaces` check are complete, add the PR to the queue with **Merge
-when ready** and let GitHub validate the combined commit against the current
-base branch. Do not merge around the queue for ordinary changes. The CI
+when ready**. Do not merge around the queue for ordinary changes. The CI
 workflow must report the same required check on `merge_group` as on
-`pull_request`; queue runs are intentionally not canceled when new requests
-arrive. The queue policy is recorded in
-`.github/merge-queue-ruleset.json`.
+`pull_request`. The queue policy is recorded in `.github/merge-queue-ruleset.json`.
+The queue runs the static checks on the combined commit, not the tests. Merge
+`main` into your branch and push again when the two touch the same code.
 
 Changes to CI or merge policy should keep that file, branch protection's
 required check, and the `merge_group` workflow trigger in sync. Run
@@ -51,7 +54,14 @@ Install the dev environment and build the required native core:
 
 ```bash
 make setup
+make hooks
 ```
+
+`make hooks` installs the pre-commit and pre-push hooks. `git push` then runs
+every check your change can affect and blocks the push if one fails. This can take
+more than an hour for a Rust or Python change. Run `make pre-push` first and push
+when it passes; the push then finishes at once. `git push --no-verify` skips the
+gate and ships untested code, because nothing on CI repeats the tests.
 
 `make setup` requires a Rust toolchain because it runs `cargo build --release`
 after installing the editable Python package. This leaves the checkout ready
@@ -67,7 +77,7 @@ After any `extern "C"` signature or `ABI_VERSION` change, run
 `make abi-generate`, review the typed JSON/C/Python/Node diff, and run
 `make abi-check`. Generated ABI files must never be edited directly.
 
-Before a production-facing PR, run:
+For a wider check than `make check`, without the browser and packaging lanes, run:
 
 ```bash
 make check-full
@@ -91,8 +101,7 @@ make check-sdist
 make check-wheel
 ```
 
-When you edit `.github/workflows/ci.yml`, `.github/workflows/publish.yaml`, or
-release/benchmark artifact wiring, run:
+When you edit a workflow, the merge-queue ruleset, or release artifact wiring, run:
 
 ```bash
 make check-ci
@@ -102,7 +111,7 @@ Set `WHEEL_EXPECT=--expect-native` for native release wheels, or
 `WHEEL_EXPECT=--expect-pure` for an intentional no-native artifact (which
 imports but errors clearly the moment compute is needed).
 
-When CI, a release job, or a local build has already produced artifacts, verify
+When a release job or a local build has already produced artifacts, verify
 those exact files with:
 
 ```bash
@@ -122,7 +131,7 @@ make check-benchmark-report BENCHMARK_JSON=benchmark.json BENCHMARK_KIND=scatter
 `line-decimation`, `install-footprint`, and `transport-loopback`; the
 authoritative list is `KNOWN_KINDS` in `scripts/verify_benchmark_report.py`. The
 verifier prints a compact report summary with the detected kind, row count,
-statuses, categories, backend, and git commit so CI logs remain self-describing.
+statuses, categories, backend, and git commit so logs remain self-describing.
 
 When you edit benchmark harness code, benchmark environment metadata,
 regression comparison scripts, or report-schema validation, run:
@@ -182,17 +191,10 @@ For browser render smoke checks, pass a local Chrome/Chromium executable:
 make check-browser CHROMIUM=/path/to/chrome
 ```
 
-This runs seven split browser checks, which CI runs as separate steps:
-
-| Check | CI step name |
-| --- | --- |
-| `render_smoke_nonumpy` | `Headless render smoke (stdlib + Chromium)` |
-| `append_stream_smoke` | `Streaming append smoke (stdlib + Chromium)` |
-| `smoke_render` | `Real-Figure render smoke (numpy + Chromium)` |
-| `app_lifecycle_smoke` | `Browser lifecycle smoke (Chromium)` |
-| `visual_regression_smoke` | `Browser visual regression smoke (Chromium)` |
-| `step_tier_smoke` | `Step tier-update smoke (Chromium)` |
-| `interaction_stress_smoke` | `Browser interaction stress smoke (Chromium)` |
+This runs seven split browser checks: `render_smoke_nonumpy`,
+`append_stream_smoke`, `smoke_render`, `app_lifecycle_smoke`,
+`visual_regression_smoke`, `step_tier_smoke`, and `interaction_stress_smoke`. The
+"browser smokes" lane of the pre-push gate runs them too.
 
 The stdlib payload gate runs `scripts/render_smoke_nonumpy.py`. It hand-builds a
 payload from stdlib `array` and `struct` in exactly the wire shape
@@ -312,8 +314,7 @@ gather/ship) and [#733](https://github.com/CurateLabs/xyg/issues/733)
 
 Stay-host TAP extras and leftover cluster titles #287–#313 are inventory, not
 an alternate close path. Land **one kernel twin per pull request** versus
-`main`. Wait until the exact PR head's required checks are green before
-the next push on that ref — CI cancels superseded runs. Do not delete
+`main`. Do not delete
 `_payload.py` or `_scene_v3.py` until Rust owns the path **and** differentials
 are green. Do not route pyplot through Scene.
 
@@ -322,38 +323,24 @@ Historical leftover-cluster table:
 
 ## Pull-request gates and final review
 
-Every pull request runs the complete Rust/Python/JS suite, direct-browser WASM
-foundation, and Python 3.11 floor. The required aggregate **Release surfaces**
-status depends on successful collection of the workflow guards as well as
-runtime tests. The floor environment explicitly installs PyYAML alongside
-pytest for those test-only guards; it remains a development dependency, not a
-runtime package requirement. Node discovery guards preserve the immutable
-parent test-list union plus each explicitly qualified successor test, including
-the five-view geographic lifecycle suite, with no duplicate paths.
-The floor also selects the lockfile-pinned Playwright Chromium for offline
-fixtures, matching the main job instead of relying on confined system-browser
-wrappers. Cross-host frozen tests locate `uv` through `UV` or `PATH` and use
-the already-installed environment without synchronization; no developer home
-directory is part of the test contract. Existing browser deadlines remain.
+The pre-push gate runs the Rust, Python, JavaScript, WASM, browser, packaging and
+documentation lanes that a change can affect. The lanes, their paths, their tools
+and their cost are in [build-ci.md](../design/build-ci.md#local-gate). Changing
+the gate itself runs every lane.
 
-The required aggregate **Release surfaces**
-status also runs on every head. For a release-surface change it admits only a
-green wheel matrix, sdist, no-Rust wheel, host-parity suite, four-tier Node /
-Python authored-Scene differential, and required browser evidence; an
-applicable skipped job is a failure. Pull requests execute the classifier from
-the trusted base revision against the exact base/head path diff, failing safe to
-the complete matrix if that classifier is unavailable. The checked-in classifier treats Rust,
-generated ABI declarations, Figure/export/payload/Scene modules, Node bindings,
-browser/WASM code, build hooks, package manifests, tests/scripts, and release
-workflows as release surfaces. The Matplotlib 3.11 reference compatibility job is a
-release-surface job (it runs for classifier-positive pull requests and every merge group).
-The cross-library and methodology benchmark jobs run after merge on `main` and are hard
-there: their failure turns `Release surfaces` red on that push. Scheduled performance
-(CodSpeed, density authority) stays scheduled; an unresolved failure blocks release readiness
-through `scripts/check_scheduled_evidence.py` and its linked issue. The exact boundary is in
-[production-readiness.md](production-readiness.md#hard-and-advisory-boundary-1008).
+The Python 3.11 environment installs PyYAML alongside pytest for the workflow
+tests; it remains a development dependency, not a runtime package requirement.
+Node discovery guards preserve the immutable parent test-list union plus each
+explicitly qualified successor test, including the five-view geographic lifecycle
+suite, with no duplicate paths. Every lane uses the lockfile-pinned Playwright
+browsers instead of a system browser. Cross-host frozen tests locate `uv` through
+`UV` or `PATH` and use the already-installed environment without synchronization;
+no developer home directory is part of the test contract.
 
-Branch protection requires the one lean **Release surfaces** aggregate.
+Timing is measured by hand: run `codspeed.yml`, `density-100m.yml` and the other
+benchmark workflows from the Actions page when a change or a release needs them.
+
+Branch protection requires the one static check, **Release surfaces**.
 Independent approving-review/CODEOWNER capacity is tracked in unmilestoned
 backlog #871 and is not part of the M2 close contract; do not replace it with
 additional required PR workflows.
@@ -399,8 +386,8 @@ gh workflow run final-coderabbit.yml --ref main \
   -f pull_request=PR_NUMBER -f head_sha="$head"
 ```
 
-The workflow rechecks the head and requires the three baseline checks plus the
-named **Release surfaces** aggregate before recording exact-head authorization.
+The workflow rechecks the head and requires the **Release surfaces** check before
+recording exact-head authorization.
 It fails closed on stale heads, feature-ref dispatches, any non-clean mergeable
 state, pending/failing gates, merge conflicts, or unresolved threads. GitHub
 deliberately attributes workflow comments to `github-actions[bot]`, and

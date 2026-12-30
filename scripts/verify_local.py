@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run local XYG verification checks with actionable missing-tool errors.
 
-This is the contributor-friendly wrapper around the CI gates. It intentionally
+This is the contributor-friendly wrapper around single gates; scripts/pre-push.sh
+is the full one. It intentionally
 stays stdlib-only so it can explain what is missing before the dev environment
 is fully installed.
 """
@@ -115,7 +116,7 @@ def _base_checks(
         ),
         Check(
             "ci_workflow",
-            "CI/release workflow production gates",
+            "release workflow, runner policy, and merge-queue ruleset",
             (py, "scripts/verify_ci_workflow.py"),
         ),
         Check(

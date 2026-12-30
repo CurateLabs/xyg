@@ -239,10 +239,8 @@ def test_scatter_native_exposes_reproducible_categorical_ceiling() -> None:
 def test_interaction_browser_gates_cover_scatter_and_core_chart_families() -> None:
     smoke = (ROOT / "scripts" / "interaction_stress_smoke.py").read_text(encoding="utf-8")
     bench = (ROOT / "benchmarks" / "bench_interaction.py").read_text(encoding="utf-8")
-    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
     assert 'parser.add_argument("--sizes", default="1e4,2.5e5")' in smoke
-    assert "--sizes 1e4,2.5e5 --reps 24" in workflow
     required_markers = [
         "_core_interaction_figures",
         "line_120k_interaction",

@@ -99,7 +99,10 @@ write("abi.mjs", `
   export function graphForceTick(...args) {
     trace('tick', {tick: ++ticks});
     if (!native) {
-      pause(process.env.FORCE_CASE === 'timeout' ? 400 : 10);
+      // Stay inside the tick until the parent's deadline sends cancellation.
+      if (process.env.FORCE_CASE === 'timeout') {
+        if (Atomics.wait(gate, 1, 0, 5000) === 'timed-out') throw Error('deadline cancellation was not delivered');
+      } else pause(10);
       if (process.env.FORCE_CASE === 'native-error') throw new Error('native tick failed');
     }
     const result = native?.graphForceTick(...args) ?? { x: new Float64Array(2), y: new Float64Array(2), alpha: 1 };
@@ -142,7 +145,8 @@ write("run.mjs", `
     args.algorithm = 'cose';
     args.cose = { get idealEdgeLength() { trace('construction-abort'); controller.abort(); return 1; } };
   }
-  if (scenario === 'unresponsive') args.maxWallMs = 250;
+  // These two need the worker to start and tick before the deadline.
+  if (scenario === 'unresponsive' || (scenario === 'timeout' && process.env.FORCE_NATIVE !== '1')) args.maxWallMs = 2000;
   if (scenario === 'no-callback') delete args.onTick;
   try {
     const result = await runForceTicks(args);

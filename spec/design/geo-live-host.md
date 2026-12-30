@@ -170,8 +170,8 @@ and lookup failures, into correlated error replies after callback/loan cleanup.
 An exact `prepareAbsent` terminal outcome permits higher-sequence recovery while
 preserving the old frame; exceptions cannot leave a notebook RPC awaiting a reply.
 
-The existing native Node CI job runs the live-host lifecycle regression suite.
-The existing Chromium job also runs the bounded five-small-view lifecycle probe;
+The Node lane of `scripts/pre-push.sh` runs the live-host lifecycle regression suite.
+Its browser-smoke lane runs the bounded five-small-view lifecycle probe;
 notebook, Reflex and actual VS Code journey recordings remain reproducible
 artifacts rather than additional platform jobs. Massive benchmarks stay separate.
 

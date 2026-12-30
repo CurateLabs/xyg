@@ -27,7 +27,7 @@ dev = [
     "ty",
     "hypothesis>=6",
     # Optional *input* format, never a runtime dependency: the Arrow ingest
-    # tests importorskip it, so it lives in dev where CI exercises them.
+    # tests importorskip it, so it lives in dev where the gate exercises them.
     "pyarrow>=15",
     # Decode oracle for the native JPEG/WebP encoders, never a runtime
     # dependency: the image-export tests importorskip it.
@@ -35,7 +35,7 @@ dev = [
     # The FastAPI drilldown example's live_drilldown module imports Starlette at
     # load (its callback endpoint), never a runtime dependency of xyg: the
     # drilldown pan-alignment browser test importorskips it, so it lives in dev
-    # where CI exercises that test.
+    # where the gate exercises that test.
     "starlette>=0.36",
     "uvicorn>=0.23",
     # Parses .binder/environment.yml in tests/test_binder_config.py so the
@@ -50,9 +50,9 @@ consumers = ["streamlit>=1.56,<2"]
 # CodSpeed's pytest plugin is intentionally separate from the normal dev
 # environment: it is not needed for unit tests (tests/) or static analysis. It IS
 # needed to run benchmarks/test_codspeed_*.py, whose `benchmark` fixture it
-# provides: the scheduled CodSpeed run uses it for timing, and the hard CI `test`
-# job and `make check-bench-oracles` run each body once, without --codspeed, so
-# the benchmark assertions gate pull requests (spec/benchmarks/methodology.md §8).
+# provides: the CodSpeed workflow uses it for timing, and `make check-bench-oracles`,
+# which the pre-push gate runs, executes each body once without --codspeed, so the
+# benchmark assertions gate every push (spec/benchmarks/methodology.md §8).
 codspeed = [
     "pytest-codspeed>=5,<6",
 ]
@@ -249,6 +249,6 @@ include = ["python"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Repo root on sys.path so tests can import the `benchmarks` package even when
-# pytest is invoked as a bare binary (CI does `.venv/bin/pytest`, which —
-# unlike `python -m pytest` — does not put the CWD on sys.path).
+# pytest is invoked as a bare binary (`.venv/bin/pytest`, unlike
+# `python -m pytest`, does not put the CWD on sys.path).
 pythonpath = ["."]

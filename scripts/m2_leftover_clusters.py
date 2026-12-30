@@ -34,9 +34,8 @@ CONTRACT = """\
 ## Landing contract
 
 - One leftover cluster per PR. Do not stack onto PR #286.
-- Wait until the **current HEAD** required checks are green (Test, WASM
-  foundation, Python 3.11 floor) before the next push on the same ref.
-  `.github/workflows/ci.yml` cancels superseded runs on purpose.
+- The pre-push gate (`scripts/pre-push.sh`) passes on the **current HEAD**,
+  and the required **Release surfaces** check is green, before merge.
 - Close this issue independently. The parent stays open until every child
   is closed or recorded as a bounded fail-closed contract.
 - **Delete Python only after** Rust owns the path **and** differential

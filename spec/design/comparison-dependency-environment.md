@@ -110,11 +110,12 @@ and is never imported by this preflight; the existing constrained installation
 commands remain unchanged.
 
 The workflow remains manual-only with the same default ceiling experiment,
-single job/status, actions and pins, Blacksmith macOS M4 runner, capacity,
-720-minute job timeout, exact-SHA report binding, main-only comparison
+single job/status, actions and pins, 720-minute job timeout, exact-SHA report binding, main-only comparison
 allocation authority, and all source/memory/disk/phase/step budgets. No
 dependency is added or widened. Failure cells and count/oracle acceptance
-remain governed by their existing independent contracts.
+remain governed by their existing independent contracts. The runner is now
+`groundbox-macos-6vcpu` with 12 GB of memory, smaller than the 48 GB machine these
+budgets were written for; run the largest cells on a local machine with that much.
 
 ## Review finding and disposition
 

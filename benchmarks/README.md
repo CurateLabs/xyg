@@ -379,7 +379,7 @@ before/after baseline.
 
 The CodSpeed suite is the reproducible backend/per-payload gate. Every
 module named `test_codspeed_*.py` is collected, so adding a dedicated CodSpeed
-test module automatically adds its benchmarks to the CI run:
+test module automatically adds its benchmarks to the CodSpeed run:
 
 ```bash
 cargo build --release
@@ -428,7 +428,7 @@ module is dependency-free Python but runs in the same job. The GitHub Actions
 workflow runs both suites in CodSpeed simulation mode. The browser interaction, dashboard,
 cross-library, and fresh-install workloads remain in the benchmark-refresh
 workflow because they need a real browser, separate processes/virtual
-environments, or wall-clock timing. They are still measured in CI, but are not
+environments, or wall-clock timing. Run them by hand; they are not
 reported as CodSpeed simulation benchmarks.
 
 The suite includes the million-row fixed-width categorical factorizer and the

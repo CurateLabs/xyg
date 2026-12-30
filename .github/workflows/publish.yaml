@@ -50,28 +50,28 @@ jobs:
       matrix:
         include:
           # Linux glibc (manylinux_2_17 floor) — cross-compiled with zig.
-          - { os: blacksmith-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-gnu, zigtarget: x86_64-unknown-linux-gnu.2.17, plat: manylinux_2_17_x86_64, zig: true, native: true }
-          - { os: blacksmith-4vcpu-ubuntu-2404, target: aarch64-unknown-linux-gnu, zigtarget: aarch64-unknown-linux-gnu.2.17, plat: manylinux_2_17_aarch64, zig: true, native: false }
-          - { os: blacksmith-4vcpu-ubuntu-2404, target: armv7-unknown-linux-gnueabihf, zigtarget: armv7-unknown-linux-gnueabihf.2.17, plat: manylinux_2_17_armv7l, zig: true, native: false }
+          - { os: groundbox-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-gnu, zigtarget: x86_64-unknown-linux-gnu.2.17, plat: manylinux_2_17_x86_64, zig: true, native: true }
+          - { os: groundbox-4vcpu-ubuntu-2404, target: aarch64-unknown-linux-gnu, zigtarget: aarch64-unknown-linux-gnu.2.17, plat: manylinux_2_17_aarch64, zig: true, native: false }
+          - { os: groundbox-4vcpu-ubuntu-2404, target: armv7-unknown-linux-gnueabihf, zigtarget: armv7-unknown-linux-gnueabihf.2.17, plat: manylinux_2_17_armv7l, zig: true, native: false }
           # Linux musl / Alpine. crt-static is musl's default, and rustc
           # silently *drops* cdylib output under it (a warning, not an error)
           # since a fully-static binary can't also be a shared library —
           # -C target-feature=-crt-static switches to dynamic linking against
           # musl libc so a real cdylib gets produced.
-          - { os: blacksmith-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-musl, zigtarget: x86_64-unknown-linux-musl, plat: musllinux_1_2_x86_64, zig: true, native: false, rustflags: "-C target-feature=-crt-static" }
-          - { os: blacksmith-4vcpu-ubuntu-2404, target: aarch64-unknown-linux-musl, zigtarget: aarch64-unknown-linux-musl, plat: musllinux_1_2_aarch64, zig: true, native: false, rustflags: "-C target-feature=-crt-static" }
-          - { os: blacksmith-4vcpu-ubuntu-2404, target: armv7-unknown-linux-musleabihf, zigtarget: armv7-unknown-linux-musleabihf, plat: musllinux_1_2_armv7l, zig: true, native: false, rustflags: "-C target-feature=-crt-static" }
-          # macOS. Both build on the Blacksmith macOS 15 Apple Silicon runner.
+          - { os: groundbox-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-musl, zigtarget: x86_64-unknown-linux-musl, plat: musllinux_1_2_x86_64, zig: true, native: false, rustflags: "-C target-feature=-crt-static" }
+          - { os: groundbox-4vcpu-ubuntu-2404, target: aarch64-unknown-linux-musl, zigtarget: aarch64-unknown-linux-musl, plat: musllinux_1_2_aarch64, zig: true, native: false, rustflags: "-C target-feature=-crt-static" }
+          - { os: groundbox-4vcpu-ubuntu-2404, target: armv7-unknown-linux-musleabihf, zigtarget: armv7-unknown-linux-musleabihf, plat: musllinux_1_2_armv7l, zig: true, native: false, rustflags: "-C target-feature=-crt-static" }
+          # macOS. Both build on the groundbox Apple Silicon macOS runner.
           # The Apple toolchain
           # cross-links x86_64 Mach-O natively, so the Intel wheel is a cross
           # build (native: false -> content-verified, not import-smoked, since
           # an x86_64 lib can't be imported on the arm64 runner).
-          - { os: blacksmith-6vcpu-macos-15, target: x86_64-apple-darwin, plat: macosx_10_12_x86_64, zig: false, native: false, deployment: "10.12" }
-          - { os: blacksmith-6vcpu-macos-15, target: aarch64-apple-darwin, plat: macosx_11_0_arm64, zig: false, native: true, deployment: "11.0" }
+          - { os: groundbox-macos-6vcpu, target: x86_64-apple-darwin, plat: macosx_10_12_x86_64, zig: false, native: false, deployment: "10.12" }
+          - { os: groundbox-macos-6vcpu, target: aarch64-apple-darwin, plat: macosx_11_0_arm64, zig: false, native: true, deployment: "11.0" }
           # Windows x64 (native), x86 and arm64 (cross-compiled).
-          - { os: blacksmith-4vcpu-windows-2025, target: x86_64-pc-windows-msvc, plat: win_amd64, zig: false, native: true }
-          - { os: blacksmith-4vcpu-windows-2025, target: i686-pc-windows-msvc, plat: win32, zig: false, native: false }
-          - { os: blacksmith-4vcpu-windows-2025, target: aarch64-pc-windows-msvc, plat: win_arm64, zig: false, native: false }
+          - { os: groundbox-windows-4vcpu, target: x86_64-pc-windows-msvc, plat: win_amd64, zig: false, native: true }
+          - { os: groundbox-windows-4vcpu, target: i686-pc-windows-msvc, plat: win32, zig: false, native: false }
+          - { os: groundbox-windows-4vcpu, target: aarch64-pc-windows-msvc, plat: win_arm64, zig: false, native: false }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,7 +103,7 @@ jobs:
           name: wasm-assets
           path: .
       - name: Verify packaged WASM assets (missing or stale fails here)
-        run: python scripts/verify_wasm_assets.py
+        run: uv run --no-project python scripts/verify_wasm_assets.py
       - name: Cross-compile the native core (zig)
         if: matrix.zig
         env:
@@ -135,7 +135,7 @@ jobs:
         shell: bash
         run: |
           whl=$(ls dist/*.whl)
-          python scripts/verify_wheel.py "$whl" --expect-native --require-wasm
+          uv run --no-project python scripts/verify_wheel.py "$whl" --expect-native --require-wasm
       - name: Install-size budget (<= 15 MB)
         shell: bash
         run: |
@@ -174,7 +174,7 @@ jobs:
   wasm:
     name: Wheel PyEmscripten (runtime verified)
     needs: wasm-assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:
@@ -245,14 +245,14 @@ jobs:
           name: dist-pyemscripten
           path: wheelhouse/*.whl
 
-  # The ONE producer of the packaged WASM tick assets (dossier §33, #1005): the same
-  # build/package/verify/upload contract as `wasm_assets` in ci.yml. Every wheel, the
+  # The ONE producer of the packaged WASM tick assets (dossier §33, #1005): build,
+  # package, verify and upload in one job. Every wheel, the
   # sdist, and the browser package list it in `needs` and verify the downloaded files, so a
   # release can never ship (or stage) a distribution without the verified WASM bytes and
   # manifest, and a failed producer skips `publish` through its needs chain.
   wasm-assets:
     name: Packaged WASM assets (single producer)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:
@@ -301,7 +301,7 @@ jobs:
   browser-package:
     name: Host-neutral browser package
     needs: wasm-assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:
@@ -348,7 +348,7 @@ jobs:
           npm publish ./packed/*.tgz --dry-run --tag next --provenance=false
       - name: Install Chromium
         # The strict-CSP proof drives a real browser; the runner image does not
-        # carry Playwright's build (ci.yml installs it the same way).
+        # carry Playwright's build (scripts/pre-push.sh installs it the same way).
         run: npx playwright install chromium
       - name: Prove clean published browser assets under strict CSP
         shell: bash
@@ -364,7 +364,7 @@ jobs:
   sdist:
     name: sdist
     needs: wasm-assets
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -463,7 +463,7 @@ jobs:
   node-native-packages:
     name: Node native ${{ matrix.platform }}
     needs: [wheels]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     strategy:
       fail-fast: false
       matrix:
@@ -511,7 +511,7 @@ jobs:
 
   node-facade:
     name: Node facade
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -562,13 +562,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: darwin-arm64, os: blacksmith-6vcpu-macos-15, node_arch: arm64 }
+          - { platform: darwin-arm64, os: groundbox-macos-6vcpu, node_arch: arm64 }
           # The Apple Silicon runner executes the x64 Node build under Rosetta,
           # so process.arch and the loaded Mach-O are both x64.
-          - { platform: darwin-x64, os: blacksmith-6vcpu-macos-15, node_arch: x64 }
-          - { platform: linux-arm64, os: blacksmith-4vcpu-ubuntu-2404-arm, node_arch: arm64 }
-          - { platform: linux-x64, os: blacksmith-4vcpu-ubuntu-2404, node_arch: x64 }
-          - { platform: win32-x64, os: blacksmith-4vcpu-windows-2025, node_arch: x64 }
+          - { platform: darwin-x64, os: groundbox-macos-6vcpu, node_arch: x64 }
+          - { platform: linux-arm64, os: groundbox-4vcpu-ubuntu-2404-arm, node_arch: arm64 }
+          - { platform: linux-x64, os: groundbox-4vcpu-ubuntu-2404, node_arch: x64 }
+          - { platform: win32-x64, os: groundbox-windows-4vcpu, node_arch: x64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -616,7 +616,7 @@ jobs:
   node-unsupported-windows-arm64:
     name: Node explicit unsupported Windows arm64
     needs: [node-facade]
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: groundbox-windows-4vcpu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -642,7 +642,7 @@ jobs:
   release-cohort-linux-x64:
     name: Exact release cohort (Linux x64)
     needs: [wheels, browser-package, node-native-packages, node-facade, node-clean-install]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -759,7 +759,7 @@ jobs:
     # job. Forks and mirrors stop here. PyPI trusted publishing is bound to
     # this slug, workflow filename publish.yaml, and environment `pypi`.
     if: github.repository == 'CurateLabs/xyg'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     environment: pypi
     permissions:
       contents: read
@@ -860,7 +860,7 @@ jobs:
     name: Create GitHub Release
     needs: [publish, publish-npm]
     if: vars.XYG_ALLOW_PYPI_PUBLISH == 'true' && vars.XYG_ALLOW_NPM_PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/xyg-v') && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run != 'true')
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: groundbox-4vcpu-ubuntu-2404
     permissions:
       contents: write
     steps:

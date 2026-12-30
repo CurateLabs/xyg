@@ -9,12 +9,7 @@ from scripts.request_final_coderabbit import (
 )
 
 SHA = "a" * 40
-REQUIRED = (
-    "Test (Rust + Python + JS)",
-    "Direct browser Rust/WASM foundation (wasm32-unknown-unknown)",
-    "Python 3.11 floor",
-    "Release surfaces",
-)
+REQUIRED = ("Release surfaces",)
 
 
 def _candidate() -> tuple[dict, dict, dict, list[dict]]:
@@ -188,9 +183,8 @@ def test_final_candidate_fails_closed(mutation: str) -> None:
         )
         checks["total_count"] += 1
     elif mutation == "missing":
-        checks["check_runs"].pop()
-        checks["check_runs"].pop()
-        checks["total_count"] -= 2
+        checks["check_runs"].clear()
+        checks["total_count"] = 0
     else:
         threads.append({"isResolved": False})
 

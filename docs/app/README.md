@@ -37,8 +37,8 @@ in `scripts/`.
 
 The compatibility base remains `/docs/xy/`. Set `XY_DOCS_PUBLIC_URL` to the owned
 HTTPS URL ending in `/docs/xy` only for a real deployment. An unset value builds
-a preview without public canonical, sitemap, or social-image URLs. CI verifies
-and retains the static site; it does not publish it.
+a preview without public canonical, sitemap, or social-image URLs. The manual
+docs workflow verifies and retains the static site; it does not publish it.
 
 The framework migration contract and verification requirements are in
 [`spec/design/docs-starlight.md`](../../spec/design/docs-starlight.md).

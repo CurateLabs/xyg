@@ -311,7 +311,7 @@ import {readFileSync,appendFileSync} from 'node:fs';
 const owner=new GraphForgeLayoutController(); const mode=${JSON.stringify(mode)};
 const nodes=readFileSync(${JSON.stringify(new URL(`tests/fixtures/graphforge/results/${base.nodes}.arrow`, root).pathname)});
 const edges=readFileSync(${JSON.stringify(new URL(`tests/fixtures/graphforge/results/${base.edges}.arrow`, root).pathname)});
-try { await owner.render({base:{tables:[nodes,edges],generation:${JSON.stringify(base.generation)}}}, {iterations:40,chunkSteps:1,maxWallMs: mode==='timeout'?500:10000,
+try { await owner.render({base:{tables:[nodes,edges],generation:${JSON.stringify(base.generation)}}}, {iterations:40,chunkSteps:1,maxWallMs: mode==='timeout'?3000:10000,
  onPayload: async p=>{ if(p.revision!==1 || p.jobId==='retired') throw Error('stale reply accepted'); if(mode==='dispose') owner.dispose(); if(mode==='throw') throw Error('callback'); if(mode==='timeout') await new Promise(()=>{}); }
 }); if(!['complete','late-reply'].includes(mode)) throw Error('expected failure'); } catch(e) { if(['complete','late-reply'].includes(mode)) throw e; }
 await owner.dispose(); appendFileSync(process.env.GF_TRACE,JSON.stringify({type:'settled'})+'\\n');

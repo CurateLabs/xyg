@@ -62,7 +62,7 @@ def allocation_guard(
         raise ValueError("source requires 5..1B real rows and an explicit known profile")
     if n > LOCAL_MAX_ROWS and (not hosted or profile != "f64-memmap"):
         raise ValueError(
-            "over 1M requires f64-memmap on the existing manual main Blacksmith macOS M4 lane"
+            "over 1M requires f64-memmap on the manual main macOS lane with 44 GiB or more"
         )
     if not (0 < rss_gib <= (20 if hosted else 2)):
         raise ValueError("per-tree RSS guard exceeds documented host allowance")

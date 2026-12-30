@@ -4,15 +4,16 @@ name: Interactive ceiling benchmark
 # resident memory that costs. Manual only: a full ladder spawns a fresh
 # interpreter and a fresh browser per cell and runs for hours.
 #
-# Runner: Blacksmith macOS 15 M4 (12 vCPU, 48 GB RAM, 250 GB SSD, arm64).
-# 48 GB is what makes the full 100M ladder reachable — the reference run peaks
-# at 15.5 GiB for exact markers at 100M, which does not fit a 16 GB runner.
+# Runner: Groundbox macOS Apple Silicon (6 vCPU, 12 GB RAM, arm64), the largest
+# macOS runner available. The 100M rows do not fit it: the reference run peaks
+# at 15.5 GiB for exact markers at 100M, so the memory guard fails those cells.
+# For the full ladder, run benchmarks/bench_ceiling.py on a machine with 48 GB.
 #
 # Two things this lane is NOT:
 #   * NOT free. macOS larger runners bill at a high multiplier and a full
 #     ladder is multi-hour. Narrow `sizes` or `arms` for routine checks.
 #   * NOT directly comparable to a different published reference machine.
-#     This is an Apple Silicon M4 runner, and the browser rasterizes through
+#     This is an Apple Silicon runner, and the browser rasterizes through
 #     SwiftShader by default. Frame-time numbers from here must never be merged
 #     into a hardware-GPU table (benchmarks/README.md: artifacts are
 #     environment-scoped). Publish from the reference run; use this lane to
@@ -45,10 +46,10 @@ on:
         description: >-
           Per-process-tree RSS guard, not a runner-wide cap. The WebAgg arm
           keeps its server alive while the browser runs, so two trees can be
-          resident at once; keep this under half the runner's 48 GB unless
+          resident at once; keep this under half the runner's 12 GB unless
           only single-tree arms are selected.
         type: string
-        default: "20"
+        default: "5"
       interactive_budget_ms:
         description: Gesture p95 above this counts as rendering, not interacting.
         type: string
@@ -63,9 +64,9 @@ permissions:
 
 jobs:
   ceiling:
-    name: Ceiling sweep (Blacksmith macOS M4, 48 GB)
+    name: Ceiling sweep (macOS Apple Silicon, 12 GB)
     if: inputs.experiment == 'ceiling' || github.ref == 'refs/heads/main'
-    runs-on: blacksmith-12vcpu-macos-15
+    runs-on: groundbox-macos-6vcpu
     timeout-minutes: 720
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +92,7 @@ jobs:
       - name: Record runner capacity
         # The ladder is only meaningful against the machine it ran on: a cell
         # that fails for want of memory or disk must be attributable, and the
-        # memory or the 250 GB SSD must be attributable.
+        # memory or the disk must be attributable.
         run: |
           {
             echo "### Runner capacity"
@@ -206,7 +207,7 @@ jobs:
       - name: Free disk before the sweep
         # A 100M exact-marker page is ~1.07 GB on its own. The harness now
         # releases each page after its probe, but the toolchain above already
-        # occupies several GB of the 250 GB SSD.
+        # occupies several GB of the disk.
         run: df -h /
 
       - name: Run ceiling sweep
@@ -302,7 +303,7 @@ jobs:
             | tee ceiling-summary.md
           {
             echo "### Ceiling results"
-            echo "Runner: blacksmith-12vcpu-macos-15 (Apple Silicon M4, 48 GB RAM)."
+            echo "Runner: groundbox-macos-6vcpu (Apple Silicon, 12 GB RAM)."
             echo "Compare only with reference runs that record the same hardware."
             cat ceiling-summary.md
           } >> "$GITHUB_STEP_SUMMARY"

@@ -29,7 +29,7 @@ charts.
 ## What Is Covered
 
 The shim includes every method in Matplotlib 3.11.0's 2-D `Axes` **Plotting**
-inventory. A reviewed snapshot locks that surface, and CI checks it against the
+inventory. A reviewed snapshot locks that surface, and the test gate checks it against the
 released `matplotlib==3.11.0` package. The shim also covers common stateful
 pyplot, multi-panel, ticks, scales, legends, colorbars, styles, and export
 workflows, plus XYG-owned locator, formatter, date, colormap, `GridSpec`, and

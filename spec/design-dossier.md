@@ -840,7 +840,7 @@ dense-fill rule").
   byte-identical**: GPU rasterization is not bit-deterministic across drivers, and
   browser text is DOM-rendered (§7) while native text is shaped by the core's own
   font stack. The native **CPU rasterizer is the deterministic reference image** that
-  both targets are diffed against in CI (see §21).
+  both targets are diffed against in the pre-push gate (see §21).
 
 ---
 
@@ -2629,7 +2629,7 @@ truthfully labelled `bin2d-oversized` refine, while 100M uses the resident
 4096-base `pyramid-L*` / `pyramid-count` path (89,478,484 bytes, below the
 512 MiB spill threshold, therefore neither `-tiles` nor `-upsampled`, and the
 recorded level must exist in that base). PRs exercise
-the same seams at 250k; real 100M execution is restricted to scheduled/manual
+the same seams at 250k; real 100M execution is restricted to manual
 `main` and remains separate from CodSpeed.
 
 ## 30. Compatibility subset — v1 is a list, not an aspiration
@@ -2802,7 +2802,7 @@ requiring a Rust toolchain — an instant adoption cliff.
    plain C ABI** and a focused PNG-encoding dependency, compiled by the Hatchling build hook and loaded
    from Python with `ctypes`. There is no CPython extension ABI at all, so one
    `py3-none-<platform>` wheel covers every supported Python version on that platform
-   without PyO3 or `abi3`. Wheel matrix in CI, release-blocking: manylinux
+   without PyO3 or `abi3`. Wheel matrix in `publish.yaml`, release-blocking: manylinux
    (x86_64 + aarch64), macOS (arm64 + x86_64), Windows x86_64. A missing native wheel
    is a release failure, not an end-user surprise.
 2. **The JS/WebGL2 render client as a host-neutral artifact**, versioned with
@@ -2953,12 +2953,13 @@ requiring a Rust toolchain — an instant adoption cliff.
   `verify_wheel.py` / `verify_sdist.py --require-wasm` re-verify the bytes and manifest
   inside the finished artifact; the npm package already carries `ASSET-MANIFEST.json`.
   Python consumers stay Node-free after packaging and the Node/browser path stays
-  Python-free (`npm run build:wasm` never invokes Python). In CI the one producer job is
-  `wasm_assets` (`wasm-assets` in `publish.yaml`, which carries the same contract for every
-  wheel including the PyEmscripten wheel, the sdist, and the browser package); every consumer
+  Python-free (`npm run build:wasm` never invokes Python). In
+  `publish.yaml` the one producer job is `wasm-assets`, for every wheel including the
+  PyEmscripten wheel, the sdist, and the browser package; every consumer
   lists it in `needs`, runs `node js/build.mjs` (the Worker is built, not downloaded),
-  downloads the `wasm-assets` artifact and runs the verifier (`scripts/verify_ci_workflow.py` enforces the wiring), so a
-  skipped or failed producer skips the consumers and fails `Release surfaces`.
+  downloads the `wasm-assets` artifact and runs the verifier (`scripts/verify_ci_workflow.py`
+  enforces the wiring), so a skipped or failed producer skips the consumers and blocks the
+  publish. Before a push, `scripts/pre-push.sh` builds and verifies the assets once for all lanes.
 - **No-wheel behavior is defined:** the native Rust core is required and there is no
   pure-Python fallback. A source install compiles the core (Rust toolchain required);
   if the core cannot be loaded — an unsupported platform with no wheel and no local
@@ -2991,11 +2992,11 @@ requiring a Rust toolchain — an instant adoption cliff.
   build directories, cargo's crate-download cache, and npm's package cache are
   removed after the wheel has captured the native core and render client.
   `.github/workflows/binder.yml` runs a pinned `repo2docker --no-run`
-  whenever `.binder/`, `pyproject.toml`, or `hatch_build.py` changes — nothing
-  else in CI builds a Binder image, so this is the only check that exercises
-  the config end to end.
+  when someone dispatches it. Run it after a change to `.binder/`, `pyproject.toml`,
+  or `hatch_build.py` — nothing else builds a Binder image, so this is the only check
+  that exercises the config end to end.
 - **Install-size budget** joins the §23 bundle budget: wheel ≤ ~15 MB target
-  (native core + JS client + assets), CI-enforced like every other number.
+  (native core + JS client + assets), enforced by the pre-push wheel lane.
 - **Import-time budget**: `import xyg` does no heavy work (< 200 ms); NumPy and
   the native core initialize lazily when a chart-building API is first imported/used.
 - **Stdlib-import budget on the export path**: the lazily-imported export modules

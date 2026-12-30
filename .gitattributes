@@ -1603,3 +1603,7 @@ tests/test_vscode_graph_regions_report.py text eol=lf
 spec/performance/graph-notebook-ci-repair-2026-11-10/*.md text eol=lf
 spec/performance/graph-notebook-ci-repair-2026-11-10/*.json text eol=lf
 spec/performance/graph-notebook-ci-repair-2026-11-10/**/*.gz -text
+# The move of the tests from CI to the pre-push gate preserves predecessor sources.
+spec/performance/local-quality-gate-2026-12-16/*.md text eol=lf
+spec/performance/local-quality-gate-2026-12-16/*.json text eol=lf
+spec/performance/local-quality-gate-2026-12-16/**/*.gz -text

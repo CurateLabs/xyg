@@ -21,35 +21,14 @@ matrix three consecutive times.
 | #876 | measured 100M density journey | PR checks validate only the small-scale harness and versioned report contract. The authoritative scheduled/manual main run ingests 100M canonical f64 rows from bounded chunks or a memory map and records source admission, Rust aggregation, first-paint buffer classes, peak RSS, browser upload/first-render/refine latency, cancellation, and teardown without hosted PR CodSpeed. |
 | #877 | capacity-aware raster framebuffer ABI | ABI 359 removes every capacity-blind 2-D RGB/RGBA output signature: framebuffer RGB/RGBA/data/span, mean-color, colormap/canonical, heatmap, density/linear, and in-memory/tile-store colored compose. Each receives actual capacities, computes `w*h*channels` with checked arithmetic, rejects totals above `isize::MAX`, and rejects null, zero-sized, overflowing, or short outputs before constructing any mutable slice. The already-capacity-aware fused PNG/data/span destinations also reject capacities above `isize::MAX`. Generated C, Python, and Node contracts record each byte/element unit. |
 
-## Release-surface classifier
+## Where these checks run now
 
-`scripts/classify_release_surface.py` is deliberately conservative and is an exemption list,
-not an allowlist: only root Markdown files, `LICENSE`, and paths under `docs/` or `spec/` (other
-than `spec/abi/` and `spec/wasm/`, which feed the native and WASM jobs) are prose-exempt; every
-other path, including one the classifier has never seen such as a new root `tsconfig.json`, is a
-release surface and requires the complete matrix. A mixed change is required. For pull
-requests, CI feeds the base/head path diff to the classifier loaded from the
-trusted base revision; if that revision predates the classifier, the complete
-matrix is required. Rust,
-Python, Node, browser, scripts, tests, benchmarks/CodSpeed configuration,
-native and WASM ABI declarations, build hooks, package manifests, and workflow
-changes require the complete release matrix.
-The workflow verifier parses the classifier step's exact active Bash command
-sequence and binds its unique `classify` step ID to the job output. That job
-contains only the pinned checkout and classifier steps, permits no inherited
-workflow, job, or step environment override, runs the trusted-base classifier
-with isolated Python, and fails safe to the complete matrix when Git quotes any
-unusual changed path. A comment
-decoy, extra step, detached output, or PR-head copy cannot substitute for the
-trusted-base `git show` before execution.
-Prose-only `docs/` and non-ABI `spec/` changes may skip the expensive artifact
-jobs, but the aggregate itself still runs and rejects failures. The complete hard/advisory
-inventory (including the Matplotlib reference, packaged-WASM producer, and post-merge
-benchmark evidence added by #1005/#1008) is in
-[`production-readiness.md`](production-readiness.md#hard-and-advisory-boundary-1008). Classifier and
-aggregate behavior are executable contracts in
-`tests/test_release_surface_gate.py` and workflow structure is protected by
-`scripts/verify_ci_workflow.py`.
+The classifier and the aggregate job that Stage 0 used are retired. **Release
+surfaces** is now one job of quick static checks, and it stays the one required
+context. The wheel, sdist, no-Rust, host-parity, authored-Scene, WASM, Python 3.11,
+and browser checks in the matrix above run on the contributor's machine, in
+`scripts/pre-push.sh`. Nothing on CI repeats them. See
+[`build-ci.md`](../design/build-ci.md).
 
 ## Human control boundary
 
@@ -59,14 +38,14 @@ or pull request. Agents and automation may draft the exact mutation but may not
 execute it before that approval. The retired one-shot M2 assignment and Wave C
 closure workflows are not exceptions; neither an issue-assignment nor a
 milestone-closing Actions path remains. Branch protection requires only the
-lean **Release surfaces** aggregate. Independent approving-review/CODEOWNER
+lean **Release surfaces** job. Independent approving-review/CODEOWNER
 capacity is deferred to unmilestoned backlog #871 under the scope decision
 recorded in #855; it is not an M2 close requirement.
 
 ## Evidence and close
 
-Local or feature-branch success is necessary but does not satisfy #862's close
-bar. Record three consecutive complete workflow runs for the identical commit,
-including SHA-keyed authored/browser artifacts, then link those runs from the
-children and tracker. A skipped applicable job, changed commit, rerun with
-weakened assertions, or incomplete applicable evidence resets the sequence.
+Stage 0 asked for three consecutive complete workflow runs for the identical
+commit, with SHA-keyed authored and browser artifacts, and reset the sequence on
+a skipped applicable job, a changed commit, or weakened assertions. Those
+workflow jobs no longer exist. The equivalent evidence today is
+`scripts/pre-push.sh --all` passing on the exact commit.

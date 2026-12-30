@@ -19,7 +19,8 @@ The exported ABI surface is machine-checked: see §3.5 (ABI manifest and parity
 gate). Naming for every surface is locked in
 [xyg-naming.md](xyg-naming.md).
 The exhaustive file-level placement contract is
-[ownership-audit.md](ownership-audit.md); its JSON twin is enforced in CI.
+[ownership-audit.md](ownership-audit.md); its JSON twin is enforced by
+`make check-static`, on CI and before every push.
 
 ## 1. The placement rule
 

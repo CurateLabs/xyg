@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import functools
+import gzip
 import hashlib
 import json
 import subprocess
@@ -11,9 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-CURRENT_BINDINGS = Path(
-    "spec/performance/graph-notebook-ci-repair-2026-11-10/current-bindings.json"
-)
+CURRENT_BINDINGS = Path("spec/performance/local-quality-gate-2026-12-16/current-bindings.json")
 
 
 def test_hash_bound_core_evidence_survives_windows_checkout(tmp_path: Path) -> None:
@@ -113,39 +113,6 @@ def test_compatibility_declaration_is_grounded_in_real_core_evidence(
     assert len(rows) == len(actual) == count
     assert declaration["algorithmSchemaVersions"] == sorted({version for _, _, version in actual})
     assert declaration["searchSchemaVersions"] == [1]
-
-
-def test_ci_rebuilds_the_core_corpus_from_the_pinned_owner_sources() -> None:
-    yaml = pytest.importorskip("yaml")
-
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    steps = workflow["jobs"]["test"]["steps"]
-    pin = next(step for step in steps if step.get("id") == "core_contract_pin")
-    assert "core/0.6.0-rc.7/provenance.json" in pin["run"]
-    checkout = next(
-        step
-        for step in steps
-        if step.get("name") == "Fetch Core-owned schema and algorithm registries"
-    )
-    assert checkout["with"]["repository"] == "CurateLabs/graphforge"
-    assert checkout["with"]["ref"] == "${{ steps.core_contract_pin.outputs.commit }}"
-    assert checkout["with"]["path"] == "target/core-contracts"
-    assert checkout["with"]["persist-credentials"] is False
-    assert checkout["with"]["sparse-checkout-cone-mode"] is False
-    assert checkout["with"]["sparse-checkout"].splitlines() == [
-        "/Cargo.toml",
-        "/crates/graphforge-core/src/algorithms.rs",
-        "/crates/graphforge-api/src/invocation_descriptor.rs",
-    ]
-    verify = next(
-        step
-        for step in steps
-        if step.get("name") == "Verify the pinned Core schema and descriptor corpus"
-    )
-    assert "sync_graphforge_contract_corpus.py --core-repo target/core-contracts" in verify["run"]
-    assert "--output tests/fixtures/graphforge/core/0.6.0-rc.5" in verify["run"]
-    assert "--output tests/fixtures/graphforge/core/0.6.0-rc.7" in verify["run"]
-    assert "--write" not in verify["run"]
 
 
 def test_rc5_fixtures_record_the_actual_published_binding_and_generation() -> None:
@@ -268,9 +235,18 @@ def test_combined_successor_preserves_both_complete_parent_bindings():
     _assert_complete_parent_sources(current)
 
 
-def _assert_complete_parent_sources(binding):
-    import gzip
+# Every parent binds mostly the same thousands of files, so hash each only once.
+@functools.cache
+def _file_sha256(path):
+    return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
 
+
+@functools.cache
+def _archived_sha256(path):
+    return hashlib.sha256(gzip.decompress((ROOT / path).read_bytes())).hexdigest()
+
+
+def _assert_complete_parent_sources(binding):
     successor = json.loads((ROOT / CURRENT_BINDINGS).read_text())
     for parent in binding["parents"]:
         raw = (ROOT / parent["path"]).read_bytes()
@@ -282,12 +258,9 @@ def _assert_complete_parent_sources(binding):
                 path: record["sha256"] for path, record in historical["sources"].items()
             }
         for source, digest in source_hashes.items():
-            if hashlib.sha256((ROOT / source).read_bytes()).hexdigest() != digest:
+            if _file_sha256(source) != digest:
                 archive = successor["predecessorSources"][parent["path"]][source]
-                assert (
-                    hashlib.sha256(gzip.decompress((ROOT / archive).read_bytes())).hexdigest()
-                    == digest
-                ), (parent["path"], source, digest)
+                assert _archived_sha256(archive) == digest, (parent["path"], source, digest)
         for source, digest in historical["historicalBindings"].items():
             if isinstance(digest, dict):
                 digest = digest["sha256"]
@@ -771,8 +744,23 @@ def test_desktop_regions_preserve_the_complete_candidate_and_review_chain():
 def test_notebook_ci_repair_preserves_complete_reviewed_parent_history():
     parent_path = "spec/performance/graph-vscode-regions-2026-11-10/current-bindings.json"
     parent = json.loads((ROOT / parent_path).read_text())
-    current = json.loads((ROOT / CURRENT_BINDINGS).read_text())
+    current_path = "spec/performance/graph-notebook-ci-repair-2026-11-10/current-bindings.json"
+    current = json.loads((ROOT / current_path).read_text())
     assert len(current["parents"]) == 38
+    assert {p["path"] for p in current["parents"]} == {parent_path}.union(
+        p["path"] for p in parent["parents"]
+    )
+    assert set(parent["sourceSha256"]) <= set(current["sourceSha256"])
+    assert current["manifestSha256"] == parent["manifestSha256"]
+    assert current["originalProducerSha256"] == parent["originalProducerSha256"]
+    _assert_complete_parent_sources(current)
+
+
+def test_local_quality_gate_preserves_complete_reviewed_parent_history():
+    parent_path = "spec/performance/graph-notebook-ci-repair-2026-11-10/current-bindings.json"
+    parent = json.loads((ROOT / parent_path).read_text())
+    current = json.loads((ROOT / CURRENT_BINDINGS).read_text())
+    assert len(current["parents"]) == 39
     assert {p["path"] for p in current["parents"]} == {parent_path}.union(
         p["path"] for p in parent["parents"]
     )

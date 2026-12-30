@@ -243,3 +243,39 @@ def test_shared_runner_sized_timing_regression_stays_advisory(
     check_regressions.main()
 
     assert "advisory timing regression" in capsys.readouterr().out
+
+
+def test_payload_only_ignores_timing_but_keeps_missing_and_larger_payloads(
+    tmp_path, monkeypatch
+) -> None:
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        json.dumps(
+            {
+                "metrics": {
+                    "scatter.tier.1000": "direct",
+                    "scatter.wire_bytes.1000": 8000,
+                    "scatter.wire_bytes_per_point.1000": 8.0,
+                    "kernel.encode_mpts_s.1000": 1000.0,
+                }
+            }
+        )
+    )
+    monkeypatch.setattr(check_regressions, "BASELINE", baseline)
+    report = tmp_path / "scatter.json"
+
+    def run(*rows: dict) -> None:
+        report.write_text(
+            json.dumps({"measurement_scope": "production-figure-payload", "rows": list(rows)})
+        )
+        monkeypatch.setattr(
+            sys, "argv", ["check_regressions.py", "--payload-only", "--scatter", str(report)]
+        )
+        check_regressions.main()
+
+    row = {"n": 1000, "tier": "direct", "wire_bytes": 8000, "wire_bytes_per_point": 8.0}
+    run(row)
+    with pytest.raises(SystemExit):
+        run({**row, "wire_bytes": 9000, "wire_bytes_per_point": 9.0})
+    with pytest.raises(SystemExit):
+        run({**row, "n": 2000})
