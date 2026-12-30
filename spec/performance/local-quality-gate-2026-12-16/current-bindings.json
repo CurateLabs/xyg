@@ -5354,7 +5354,7 @@
     "spec/design-dossier.md": "c09b2dcaf2e9cca14fba33328704333d67991c44c06e34f19296cc22c439dde7",
     "spec/design/application-consumers.md": "07f4570b354f9d7ecf4c5ff9047180142176409864fadb6088a491606fae5bc2",
     "spec/design/browser-wasm.md": "8ce64c2f85e5b65c6128997bf4c77098161fe95b60aefd334625d839b114ae92",
-    "spec/design/build-ci.md": "95eafd29f0ddb85453270230e50e13f6c881d95093dca7dce14477f16d9971d6",
+    "spec/design/build-ci.md": "4fdae990bf1cab129636b40f2cc1adf2cecf8db6f54962efe24f014f4fdb5340",
     "spec/design/chunked-native-viewport.md": "fdb105ee975c9e3ce8ddb527a0e9cb75b1c30c4054654fef07c8723a1123e294",
     "spec/design/dashboard-compositor.md": "db302dbb3d41214d1919d46c367c6487a728e2e9d1165db38194081ea8cd2fce",
     "spec/design/density-spill-browser-evidence.md": "cf8af818e7c8027a206986f5ca3e0d2b60efe69eae489ebb62c031a5458d2e94",
