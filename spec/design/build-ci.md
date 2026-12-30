@@ -48,6 +48,13 @@ push of the same tree is immediate. Do not commit or switch branches during a ru
 the gate notices at the end and fails. A tag on a commit of `origin/main` is not
 tested; any other tag is treated like a branch.
 
+Fast gate regressions use temporary Git repositories and stubbed product lanes,
+while retaining the real dispatcher, failure aggregation and push-hook logic:
+`uv run pytest --noconftest -q -o addopts= tests/test_pre_push_gate.py`.
+They cover representative changed paths, cache reuse, failed lanes, working-file
+and HEAD changes during checks, and multiple pushed refs. Run these when editing
+the gate; they do not replace its product suites.
+
 The native core, the browser client with its WASM assets, and the Python
 environment are each built once per run. If one of them fails the run stops,
 because the lanes would test stale files.
