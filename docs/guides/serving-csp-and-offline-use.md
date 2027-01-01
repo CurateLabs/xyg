@@ -70,3 +70,5 @@ A standalone HTML file remains interactive in its browser, but it is a
 snapshot. It cannot call Python event handlers or receive future
 `chart.append(...)` calls. Use a notebook widget or framework adapter when the
 browser must communicate with a Python process.
+[Static HTML vs Live Hosts](/docs/xy/guides/static-html-vs-live-hosts/) lists
+each feature on both sides.

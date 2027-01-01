@@ -287,8 +287,9 @@ shared = xyg.interaction_config(
 ~~~
 
 Linking uses browser-local viewport messages. It synchronizes pan and zoom
-ranges, not selections or cross-filtered data. Build those behaviors with
-callbacks and application state.
+ranges, not selections or cross-filtered data; only facet panels share a
+selection, with `facet_chart(..., link_select=True)`. Build other behaviors
+with callbacks and application state.
 
 The toolbar uses named controls, focus state, keyboard-operable menus, and
 forced-colors/reduced-motion affordances. The current accessibility boundary is

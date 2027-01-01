@@ -71,6 +71,8 @@ Internal architecture: how the engine is built and why.
 
 - [`chart-grammar.md`](design/chart-grammar.md) — the declarative composition
   model (`Chart` + `Mark` + `Axis` + `Legend`), fixed before the catalog grows.
+- [`static-vs-live.md`](design/static-vs-live.md) — which capabilities work in a
+  self-contained static page versus a live host, with evidence and open gaps.
 - [`animation.md`](design/animation.md) — declarative entrance/update/exit
   motion, stable identity, interruption, reduced motion, and export determinism.
 - [`lod-architecture.md`](design/lod-architecture.md) — the Tier 0/1/2/3
