@@ -27,6 +27,25 @@ def _no_display_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("XY_NOTEBOOK_DISPLAY", raising=False)
 
 
+def _pretend_emscripten(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fake an Emscripten kernel only after the real platform's imports are done.
+
+    The display hosts import IPython/anywidget lazily. On Python 3.14, importing
+    IPython imports ``pydoc``, which calls ``sysconfig``; doing that for the
+    first time under a faked ``sys.platform`` looks for Emscripten build data
+    that does not exist and leaves ``sysconfig``'s cache broken for every later
+    test. Import them, and prime ``sysconfig``, on the real platform first.
+    """
+    import sysconfig
+
+    import IPython.display  # noqa: F401
+
+    import xyg.widget  # noqa: F401
+
+    sysconfig.get_config_vars()
+    monkeypatch.setattr(sys, "platform", "emscripten")
+
+
 def _chart() -> xyg.Chart:
     return xyg.scatter_chart(
         xyg.scatter([0.0, 1.0, 2.0], [2.0, 4.0, 3.0]),
@@ -76,7 +95,7 @@ def test_invalid_environment_raises_naming_the_variable(
 
 
 def test_auto_falls_back_to_html_on_emscripten(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.delitem(sys.modules, "marimo", raising=False)
     assert export.notebook_display_mode() == "html"
 
@@ -84,7 +103,7 @@ def test_auto_falls_back_to_html_on_emscripten(monkeypatch: pytest.MonkeyPatch) 
 def test_marimo_keeps_widget_host_on_emscripten(monkeypatch: pytest.MonkeyPatch) -> None:
     # Marimo bundles its own anywidget frontend even in its WASM build, so an
     # Emscripten kernel with marimo imported still hosts the live widget.
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.setitem(sys.modules, "marimo", types.ModuleType("marimo"))
     assert export.notebook_display_mode() == "widget"
 
@@ -94,7 +113,7 @@ def test_environment_variable_overrides_emscripten_auto(
 ) -> None:
     # A custom JupyterLite deployment that bundled the anywidget extension at
     # build time can force the widget host back on.
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.setenv("XY_NOTEBOOK_DISPLAY", "widget")
     assert export.notebook_display_mode() == "widget"
 
@@ -114,7 +133,7 @@ def test_show_html_returns_isolated_iframe_view_without_widget() -> None:
 
 
 def test_show_auto_uses_html_host_on_emscripten(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.delitem(sys.modules, "marimo", raising=False)
     chart = _chart()
     view = chart.show()
@@ -123,7 +142,7 @@ def test_show_auto_uses_html_host_on_emscripten(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_show_widget_override_wins_on_emscripten(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.setattr("xyg.widget.FigureWidget", _StubWidget)
     chart = _chart()
     assert chart.show(display="widget") is chart.widget()
@@ -145,7 +164,7 @@ def test_ipython_display_uses_html_payload_on_emscripten(
         displayed.append((value, raw))
 
     monkeypatch.setattr(IPython.display, "display", record)
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.delitem(sys.modules, "marimo", raising=False)
 
     _chart()._ipython_display_()
@@ -245,7 +264,7 @@ def test_facet_chart_bare_display_is_composed_document_on_every_host(
         displayed.append((value, raw))
 
     monkeypatch.setattr(IPython.display, "display", record)
-    monkeypatch.setattr(sys, "platform", "emscripten")
+    _pretend_emscripten(monkeypatch)
     monkeypatch.delitem(sys.modules, "marimo", raising=False)
 
     xyg.facet_chart(
